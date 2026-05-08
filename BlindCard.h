@@ -29,7 +29,7 @@ public:
     const Card* getTopCard() const;
     Card* flipTopCard();
 
-    void draw() const;
+    void draw(QPainter& painter) const;
     bool hitTestTopCard(int mx, int my) const;
 
 private:

@@ -4,11 +4,14 @@
  */
 
 #include "../header/TempSlot.h"
+#include <QImage>
+#include <QDir>
 
 TempSlot::TempSlot() : count_(0), visible_(false) {
     for (int i = 0; i < MAX_TEMP_SLOTS; i++) {
         queue_[i] = -1;
     }
+    loadCardIcons();
 }
 
 void TempSlot::init() {
@@ -50,43 +53,66 @@ int TempSlot::getTotalHeight() const {
     return count_ * SLOT_H + (count_ > 0 ? (count_ - 1) * SLOT_GAP : 0);
 }
 
-void TempSlot::draw() {
+void TempSlot::loadCardIcons() {
+    QString basePath = "C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\card_icons";
+    for (int i = 0; i < 16; i++) {
+        QString path = basePath + "\\card_" + QString::number(i + 1) + ".png";
+        cardImages_[i] = QImage(path);
+    }
+}
+
+void TempSlot::draw(QPainter& painter) {
     if (!visible_) return;
 
-    setbkmode(OPAQUE);
+    painter.setRenderHint(QPainter::Antialiasing);
 
     int totalH = getTotalHeight();
     int startY = 400 - totalH / 2;
 
-    setlinecolor(RGB(100, 100, 100));
-    setlinestyle(PS_SOLID, 2);
-    rectangle(SLOT_X - 3, startY - 3, SLOT_X + SLOT_W + 3, startY + totalH + 3);
+    // Draw wooden fence border
+    painter.setPen(QPen(QColor(139, 90, 43), 3));
+    int fenceX = SLOT_X - 15;
+    int fenceY = startY - 15;
+    int fenceW = SLOT_W + 30;
+    int fenceH = totalH + 30;
+    // Fence posts
+    painter.setBrush(QColor(160, 110, 60));
+    painter.drawRect(fenceX, fenceY, 8, fenceH);
+    painter.drawRect(fenceX + fenceW - 8, fenceY, 8, fenceH);
+    // Horizontal rails
+    painter.setBrush(QColor(180, 130, 70));
+    painter.drawRect(fenceX, fenceY, fenceW, 6);
+    painter.drawRect(fenceX, fenceY + fenceH - 6, fenceW, 6);
+    // Wood grain
+    painter.setPen(QPen(QColor(120, 80, 30), 1));
+    for (int post = 0; post < 3; post++) {
+        int px = fenceX + 10 + post * (fenceW / 3);
+        painter.drawLine(px, fenceY + 8, px, fenceY + fenceH - 8);
+    }
 
     for (int i = 0; i < count_; i++) {
         int x = SLOT_X;
         int y = startY + i * (SLOT_H + SLOT_GAP);
 
         int id = queue_[i];
-        static const COLORREF COLORS[PATTERN_COUNT] = {
-            RGB(220, 50, 50), RGB(220, 120, 50), RGB(220, 180, 50), RGB(50, 180, 50),
-            RGB(50, 180, 150), RGB(50, 120, 220), RGB(150, 50, 220), RGB(220, 50, 150),
-            RGB(180, 120, 80), RGB(100, 100, 100), RGB(80, 160, 80), RGB(220, 80, 80),
-            RGB(80, 80, 200), RGB(200, 100, 150), RGB(100, 200, 200), RGB(150, 150, 80),
-        };
-        COLORREF color = COLORS[id % PATTERN_COUNT];
 
-        setfillcolor(color);
-        solidrectangle(x, y, x + SLOT_W, y + SLOT_H);
-        setlinecolor(RGB(50, 50, 50));
-        setlinestyle(PS_SOLID, 1);
-        rectangle(x, y, x + SLOT_W, y + SLOT_H);
+        // Draw cream background
+        painter.fillRect(x, y, SLOT_W, SLOT_H, QColor(50, 50, 50));
+        painter.setPen(QPen(Qt::black, 2));
+        painter.drawRect(x, y, SLOT_W, SLOT_H);
 
-        settextstyle(20, 0, L"Arial");
-        setbkcolor(color);
-        setcolor(WHITE);
-        wchar_t txt[4];
-        swprintf_s(txt, L"%d", id + 1);
-        outtextxy(x + SLOT_W / 2 - 10, y + SLOT_H / 2 - 10, txt);
+        // Draw icon if available, otherwise fallback to number text
+        if (id >= 0 && id < 16 && !cardImages_[id].isNull()) {
+            int iconSize = SLOT_W - 10;
+            QRect iconRect(x + (SLOT_W - iconSize) / 2, y + (SLOT_H - iconSize) / 2, iconSize, iconSize);
+            painter.drawImage(iconRect, cardImages_[id]);
+        } else {
+            QString numStr = QString::number(id + 1);
+            QFont font("Arial", 16, QFont::Bold);
+            painter.setFont(font);
+            painter.setPen(QPen(Qt::white, 1));
+            painter.drawText(QRect(x, y, SLOT_W, SLOT_H), Qt::AlignCenter, numStr);
+        }
     }
 }
 

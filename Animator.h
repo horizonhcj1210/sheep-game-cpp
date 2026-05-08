@@ -14,6 +14,13 @@ struct Particle {
     COLORREF color;
     float life;
     float psize;
+    // Premium fields
+    float startLife;
+    float rotation;
+    float rotationSpeed;
+    bool hasTrail;
+    float glow;
+    int particleType;  // 0=circle, 1=star, 2=sparkle, 3=debris
 };
 
 enum AnimType {
@@ -44,6 +51,9 @@ public:
 
     void startEliminate(int x, int y, COLORREF color);
     void startShake(int intensity = 5);
+    void startShake(float trauma = 0.3f);
+    void updateShake(float deltaTime);
+    float getTrauma() const { return trauma_; }
     void startFlash();
     void startMove(int fromX, int fromY, int toX, int toY, int cardId, bool isUndo = false);
     void startIceShatter(int x, int y);
@@ -53,7 +63,7 @@ public:
     bool isFlashing() const;
 
     void update(int currentTime);
-    void render() const;
+    void render(QPainter& painter) const;
 
     int getShakeOffsetX() const;
     int getShakeOffsetY() const;
@@ -64,15 +74,18 @@ public:
 
     void startShuffleAnim(const std::vector<int>& xs, const std::vector<int>& ys,
                           const std::vector<int>& cardIds);
+    void setShuffleTargets(const std::vector<int>& targetXs, const std::vector<int>& targetYs);
     bool isShuffleAnimating() const;
 
 private:
     int currentTime_;
+    int lastUpdate;
     bool isShaking_;
-    int shakeStartTime_;
-    int shakeIntensity_;
-    int shakeOffsetX_;
-    int shakeOffsetY_;
+    float trauma_;
+    float traumaDecay_;
+    float shakeIntensity_;
+    float shakeOffsetX_;
+    float shakeOffsetY_;
     bool isFlashing_;
     int flashStartTime_;
     std::vector<Particle> particles_;
@@ -85,6 +98,12 @@ private:
     int shuffleStartTime_;
     std::vector<int> shuffleXs_, shuffleYs_;
     std::vector<int> shuffleCardIds_;
+    // Vortex shuffle animation
+    float shuffleCenterX_, shuffleCenterY_;
+    float shuffleAngle_, shuffleProgress_;
+    std::vector<int> shuffleTargetXs_, shuffleTargetYs_;
+    std::vector<float> shuffleStartAngles_;
+    std::vector<float> shuffleRadius_;
 };
 
 inline bool Animator::isPlaying() const {
@@ -92,5 +111,5 @@ inline bool Animator::isPlaying() const {
 }
 inline bool Animator::isShaking() const { return isShaking_; }
 inline bool Animator::isFlashing() const { return isFlashing_; }
-inline int Animator::getShakeOffsetX() const { return shakeOffsetX_; }
-inline int Animator::getShakeOffsetY() const { return shakeOffsetY_; }
+inline int Animator::getShakeOffsetX() const { return static_cast<int>(shakeOffsetX_); }
+inline int Animator::getShakeOffsetY() const { return static_cast<int>(shakeOffsetY_); }

@@ -7,6 +7,7 @@
 
 #include "Common.h"
 #include <vector>
+#include <QImage>
 
 class CardPool {
 public:
@@ -34,7 +35,7 @@ public:
     void updateAnimation(int deltaTime);
     bool isAnimating() const;
 
-    void draw(bool isWarning = false) const;
+    void draw(QPainter& painter, bool isWarning = false) const;
     int hitTest(int mx, int my) const;
 
 private:
@@ -43,8 +44,10 @@ private:
     bool isAnimating_;
     int animProgress_;
     int emptySlotIndex_;
+    QImage cardImages_[16];
 
     void compactLeft(int removedIndex);
+    void loadCardIcons();
 };
 
 inline int CardPool::getSize() const { return count_; }

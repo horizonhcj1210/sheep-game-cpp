@@ -6,6 +6,8 @@
 #pragma once
 
 #include "Common.h"
+#include <QPixmap>
+#include <QImage>
 
 class SelectSlot {
 public:
@@ -15,6 +17,7 @@ public:
     static constexpr int CARD_H = 70;
     static constexpr int TOTAL_W = CARD_W * 7;
     static constexpr int TOTAL_H = CARD_H;
+    static constexpr int QUEUE_SLOTS = SELECT_QUEUE_SIZE;
 
     SelectSlot();
 
@@ -28,12 +31,14 @@ public:
     void removeAt(int index);
     void clear();
 
-    void draw();
+    void draw(QPainter& painter);
     int hitTest(int mx, int my) const;
 
 private:
     int queue_[SELECT_QUEUE_SIZE];
     int count_;
+    QImage cardImages_[16];  // Pre-loaded card icon images
+    void loadCardIcons();
 };
 
 inline int SelectSlot::getSize() const { return count_; }

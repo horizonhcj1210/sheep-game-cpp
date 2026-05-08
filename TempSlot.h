@@ -28,7 +28,7 @@ public:
     bool isVisible() const { return visible_; }
     void setVisible(bool v) { visible_ = v; }
 
-    void draw();
+    void draw(QPainter& painter);
     int hitTest(int mx, int my) const;
 
     int getTotalHeight() const;
@@ -38,6 +38,9 @@ private:
     int queue_[MAX_TEMP_SLOTS];
     int count_;
     bool visible_;
+    QImage cardImages_[16];
+
+    void loadCardIcons();
 };
 
 inline int TempSlot::getSize() const { return count_; }

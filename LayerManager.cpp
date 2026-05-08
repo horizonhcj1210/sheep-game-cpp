@@ -5,21 +5,56 @@
 
 #include "../header/LayerManager.h"
 #include "../header/Animator.h"
+#include <QCoreApplication>
+#include <QDir>
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <cmath>
 
-LayerManager::LayerManager() : shuffleAnimating_(false) {
+LayerManager::LayerManager() : shuffleAnimating_(false), hoveredCard_(nullptr) {
     for (int i = 0; i < LAYER_COUNT; i++) {
         layers_[i].clear();
     }
+    for (int i = 0; i < 16; i++) {
+        cardIcons_[i] = QPixmap();
+    }
+    loadCardIcons();
+}
+
+void LayerManager::loadCardIcons() {
+    // Direct path to card icons folder - use backslash for Windows
+    QString basePath = "C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\card_icons";
+    for (int i = 0; i < 16; i++) {
+        QString path = basePath + "\\card_" + QString::number(i + 1) + ".png";
+        QPixmap pixmap(path);
+        if (!pixmap.isNull()) {
+            cardIcons_[i] = pixmap;
+            cardImages_[i] = pixmap.toImage();  // Also load as QImage for reliable rendering
+        }
+    }
+
+    // Debug: check loading
+    qDebug() << "Icon path:" << basePath;
+    qDebug() << "card_1 exists:" << QFileInfo::exists(basePath + "\\card_1.png");
+    qDebug() << "card_16 exists:" << QFileInfo::exists(basePath + "\\card_16.png");
+    qDebug() << "cardImages_[0] null?" << cardImages_[0].isNull();
+    qDebug() << "cardImages_[15] null?" << cardImages_[15].isNull();
 }
 
 void LayerManager::init() {
     for (int i = 0; i < LAYER_COUNT; i++) {
         layers_[i].clear();
     }
+    loadCardIcons();
+}
+
+void LayerManager::setHoveredCard(Card* card) {
+    hoveredCard_ = card;
+}
+
+void LayerManager::clearHoveredCard() {
+    hoveredCard_ = nullptr;
 }
 
 void LayerManager::addCard(int layer, const Card& card) {
@@ -188,15 +223,62 @@ void LayerManager::startShuffleWithAnim(Animator& animator) {
     std::srand(static_cast<unsigned>(std::time(nullptr)));
     std::random_shuffle(ids.begin(), ids.end());
 
-    // Start shuffle animation with OLD positions but showing shuffled cards
-    // Animation will show cards at their current positions with new (shuffled) IDs
-    std::vector<int> xs, ys, cardIds;
+    // Build mapping: original card index -> shuffled index
+    // Each card will move from its old position to a new position
+    // The card at remainingCards[i] will get the ID from ids[i]
+    // And will visually move to the position of the card that ID came from
+
+    // Create position-to-index mapping after shuffle
+    std::vector<std::pair<int, int>> originalPositions; // (pixelX, pixelY)
     for (size_t i = 0; i < remainingCards.size(); i++) {
-        xs.push_back(remainingCards[i].pixelX);
-        ys.push_back(remainingCards[i].pixelY);
-        cardIds.push_back(ids[i]);  // Show shuffled ID during animation
+        originalPositions.push_back({remainingCards[i].pixelX, remainingCards[i].pixelY});
     }
-    animator.startShuffleAnim(xs, ys, cardIds);
+
+    // Animation shows cards moving from OLD positions to NEW positions
+    // Card at position i will move to where position i's ID went
+    std::vector<int> startXs, startYs, endXs, endYs, cardIds;
+
+    // Create shuffled order - which original position each new position comes from
+    std::vector<int> shuffleOrder(remainingCards.size());
+    for (size_t i = 0; i < remainingCards.size(); i++) {
+        shuffleOrder[i] = i;
+    }
+    std::random_shuffle(shuffleOrder.begin(), shuffleOrder.end());
+
+    // For each card, it starts at its original position
+    // and ends at the position where the shuffled ID slot is
+    for (size_t i = 0; i < remainingCards.size(); i++) {
+        // Card i starts at its original position
+        startXs.push_back(remainingCards[i].pixelX);
+        startYs.push_back(remainingCards[i].pixelY);
+        // Card i has the shuffled ID
+        cardIds.push_back(ids[i]);
+    }
+
+    // Build end positions - where each card should fly to
+    // After shuffle, the card that had index i now has ID ids[i]
+    // But visually we want it to fly to a different position to show the shuffle
+    // Actually simpler: just pass all start positions, animation will handle the transition
+
+    // For the vortex effect, we need the TARGET positions after shuffle
+    // After IDs are shuffled, cards are rearranged
+    // Let's use a simple approach: swap positions for visualization
+    std::vector<int> endPositionsX = startXs;
+    std::vector<int> endPositionsY = startYs;
+
+    // Shuffle the end positions too to show visible swap
+    std::vector<int> posIndices(remainingCards.size());
+    for (size_t i = 0; i < remainingCards.size(); i++) posIndices[i] = i;
+    std::random_shuffle(posIndices.begin(), posIndices.end());
+    std::vector<int> shuffledEndXs, shuffledEndYs;
+    for (size_t i = 0; i < remainingCards.size(); i++) {
+        shuffledEndXs.push_back(startXs[posIndices[i]]);
+        shuffledEndYs.push_back(startYs[posIndices[i]]);
+    }
+
+    // Start animation with start positions, set targets after
+    animator.startShuffleAnim(startXs, startYs, cardIds);
+    animator.setShuffleTargets(shuffledEndXs, shuffledEndYs);
     shuffleAnimating_ = true;
 
     // Actually update the card IDs to the shuffled values
@@ -248,9 +330,14 @@ bool LayerManager::hasClickableCards() const {
     return false;
 }
 
-void LayerManager::draw(bool isFlashingWarning, bool hideCards) const {
+void LayerManager::draw(QPainter& painter, bool isFlashingWarning, bool hideCards) const {
     (void)isFlashingWarning;
     if (hideCards) return;
+
+    EasyXWrapper ex(const_cast<QPainter*>(&painter));
+
+    // Get current time for animations
+     quint64 currentTime = getCurrentTick();
 
     for (int l = 0; l < LAYER_COUNT; l++) {
         for (const auto& stack : layers_[l]) {
@@ -271,111 +358,58 @@ void LayerManager::draw(bool isFlashingWarning, bool hideCards) const {
                     if (covered) break;
                 }
 
-                COLORREF fillColor;
+                COLORREF baseColor;
                 if (card.face == FACE_BACK) {
-                    fillColor = RGB(180, 180, 180);
+                    baseColor = RGB(180, 180, 180);
                 } else if (covered) {
-                    fillColor = card.getBrightnessColor(BRIGHTNESS_COVERED);
+                    baseColor = card.getBrightnessColor(BRIGHTNESS_COVERED);
                 } else {
-                    fillColor = card.getPatternColor();
+                    baseColor = card.getPatternColor();
                 }
 
-                setfillcolor(fillColor);
-                solidrectangle(card.pixelX, card.pixelY,
-                              card.pixelX + card.width, card.pixelY + card.height);
+                int r = GetRValue(baseColor);
+                int g = GetGValue(baseColor);
+                int b = GetBValue(baseColor);
 
-                if (card.face == FACE_FRONT) {
-                    setbkmode(OPAQUE);
-                    settextstyle(30, 0, L"Arial");
-                    setbkcolor(fillColor);
-                    setcolor(WHITE);
-                    wchar_t txt[4];
-                    swprintf_s(txt, L"%d", card.id + 1);
-                    outtextxy(card.pixelX + card.width / 2 - 12,
-                             card.pixelY + card.height / 2 - 15, txt);
+                // Calculate hover elevation
+                bool isHovered = (hoveredCard_ == &card);
+                int hoverOffset = isHovered ? -3 : 0;
+                int shadowOffset = isHovered ? 2 : 4;
+
+                // === SIMPLE CARTOON CARD (No green base) ===
+                int cardX = card.pixelX;
+                int cardY = card.pixelY;
+                int w = card.width > 0 ? card.width : 80;
+                int h = card.height > 0 ? card.height : 80;
+
+                // Solid cream background
+                painter.fillRect(cardX, cardY, w, h, QColor(50, 50, 50));
+
+                // Pure black border
+                painter.setPen(QPen(Qt::black, 2));
+                painter.drawRect(cardX, cardY, w, h);
+
+                // Icon (centered, 75% of card size)
+                if (card.id >= 0 && card.id < 16 && !cardImages_[card.id].isNull()) {
+                    int iconSize = w * 0.75;
+                    QRect iconRect(cardX + (w - iconSize) / 2,
+                                  cardY + (h - iconSize) / 2,
+                                  iconSize, iconSize);
+                    painter.drawImage(iconRect, cardImages_[card.id]);
                 }
 
-                setlinecolor(covered ? RGB(80, 80, 80) : RGB(50, 50, 50));
-                setlinestyle(PS_SOLID, 1);
-                rectangle(card.pixelX, card.pixelY,
-                          card.pixelX + card.width, card.pixelY + card.height);
-
+                // === SELECTION HIGHLIGHT ===
                 if (card.selected) {
-                    setlinecolor(SELECTED_BORDER_COLOR);
-                    setlinestyle(PS_SOLID, SELECTED_BORDER_WIDTH);
-                    rectangle(card.pixelX - 2, card.pixelY - 2,
-                              card.pixelX + card.width + 2, card.pixelY + card.height + 2);
-                    setlinestyle(PS_SOLID, 1);
-                    setlinecolor(covered ? RGB(80, 80, 80) : RGB(50, 50, 50));
+                    ex.setlinecolor(SELECTED_BORDER_COLOR);
+                    ex.setlinestyle(PS_SOLID, SELECTED_BORDER_WIDTH);
+                    ex.rectangle(cardX - 3, cardY - 3,
+                              cardX + card.width + 3, cardY + card.height + 3);
+                    ex.setlinestyle(PS_SOLID, 1);
+                    ex.setlinecolor(covered ? RGB(80, 80, 80) : RGB(50, 50, 50));
                 }
-
+                // === FROZEN CARD OVERLAY ===
                 if (card.isFrozen) {
-                    int px = card.pixelX;
-                    int py = card.pixelY;
-                    int pw = card.width;
-                    int ph = card.height;
-
-                    setlinecolor(ICE_EDGE_COLOR);
-                    setlinestyle(PS_SOLID, 3);
-                    rectangle(px - 2, py - 2, px + pw + 2, py + ph + 2);
-
-                    setlinestyle(PS_SOLID, 1);
-
-                    setlinecolor(RGB(180, 220, 255));
-                    line(px + 5, py + 5, px + 20, py + 5);
-                    line(px + 5, py + 5, px + 5, py + 20);
-
-                    line(px + pw - 5, py + 5, px + pw - 20, py + 5);
-                    line(px + pw - 5, py + 5, px + pw - 5, py + 20);
-
-                    line(px + 5, py + ph - 5, px + 20, py + ph - 5);
-                    line(px + 5, py + ph - 5, px + 5, py + ph - 20);
-
-                    line(px + pw - 5, py + ph - 5, px + pw - 20, py + ph - 5);
-                    line(px + pw - 5, py + ph - 5, px + pw - 5, py + ph - 20);
-
-                    setlinecolor(RGB(200, 230, 255));
-                    line(px + 8, py + 8, px + pw / 2, py + ph / 2);
-                    line(px + pw - 8, py + 8, px + pw / 2, py + ph / 2);
-                    line(px + 8, py + ph - 8, px + pw / 2, py + ph / 2);
-                    line(px + pw - 8, py + ph - 8, px + pw / 2, py + ph / 2);
-
-                    int cx = px + pw / 2;
-                    int cy = py + ph / 2;
-                    int r1 = 12;
-                    int r2 = 6;
-
-                    setlinecolor(RGB(220, 240, 255));
-                    setlinestyle(PS_SOLID, 2);
-                    circle(cx, cy, r1);
-                    circle(cx, cy, r2);
-
-                    for (int a = 0; a < 6; a++) {
-                        float angle = a * 3.14159f / 3.0f;
-                        int x1 = cx + (int)(r1 * cosf(angle));
-                        int y1 = cy + (int)(r1 * sinf(angle));
-                        int x2 = cx + (int)(r2 * cosf(angle));
-                        int y2 = cy + (int)(r2 * sinf(angle));
-                        setlinecolor(RGB(200, 230, 255));
-                        line(x1, y1, x2, y2);
-
-                        int x3 = cx + (int)((r1 + 4) * cosf(angle));
-                        int y3 = cy + (int)((r1 + 4) * sinf(angle));
-                        int x4 = cx + (int)((r1 - 4) * cosf(angle));
-                        int y4 = cy + (int)((r1 - 4) * sinf(angle));
-                        line(x3, y3, x4, y4);
-                    }
-
-                    setfillcolor(RGB(220, 240, 255));
-                    for (int i = 0; i < 6; i++) {
-                        float angle = i * 3.14159f / 3.0f;
-                        int bx = cx + (int)(r1 * cosf(angle));
-                        int by = cy + (int)(r1 * sinf(angle));
-                        solidrectangle(bx - 2, by - 2, bx + 2, by + 2);
-                    }
-
-                    setlinestyle(PS_SOLID, 1);
-                    setlinecolor(covered ? RGB(80, 80, 80) : RGB(50, 50, 50));
+                    drawIceEffect(painter, card, cardX, cardY, currentTime);
                 }
             }
         }
@@ -487,4 +521,47 @@ bool LayerManager::checkAndUnfreezeGroups(Animator* animator) {
     }
 
     return anyUnfrozen;
+}
+void LayerManager::drawIceEffect(QPainter& painter, const Card& card,
+                                 int cardX, int cardY, quint64 currentTime) const {
+    int pw = card.width;
+    int ph = card.height;
+    int cx = cardX + pw / 2;
+    int cy = cardY + ph / 2;
+
+    // === 1. SIMPLE BORDER GLOW (subtle) ===
+    float glowPulse = (sinf(currentTime * 0.008f) + 1.0f) * 0.5f;
+    int glowAlpha = static_cast<int>(60 + glowPulse * 40);
+    painter.setPen(QPen(QColor(150, 200, 255, glowAlpha), 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(cardX - 1, cardY - 1, pw + 2, ph + 2);
+
+    // === 2. SIMPLE SNOWFLAKE (centered, smaller) ===
+    int radius = 12;  // Smaller than before
+    float rotation = currentTime * 0.0017f;
+
+    painter.save();
+    painter.translate(cx, cy);
+    painter.rotate(rotation * 180.0f / 3.14159f);
+    painter.setPen(QPen(QColor(200, 230, 255), 1.5));
+
+    // 6 arms, simple lines
+    for (int arm = 0; arm < 6; arm++) {
+        float angle = arm * 3.14159f / 3.0f;
+        painter.drawLine(0, 0, cos(angle) * radius, sin(angle) * radius);
+    }
+
+    // Small center circle
+    painter.setBrush(QColor(220, 240, 255));
+    painter.drawEllipse(QPointF(0, 0), 3, 3);
+    painter.restore();
+
+    // === 3. MINIMAL CORNER CRYSTALS (1 per corner) ===
+    painter.setBrush(QColor(200, 230, 255));
+    painter.setPen(Qt::NoPen);
+    // Just 4 small dots at corners
+    painter.drawEllipse(QPointF(cardX + 5, cardY + 5), 2, 2);
+    painter.drawEllipse(QPointF(cardX + pw - 5, cardY + 5), 2, 2);
+    painter.drawEllipse(QPointF(cardX + 5, cardY + ph - 5), 2, 2);
+    painter.drawEllipse(QPointF(cardX + pw - 5, cardY + ph - 5), 2, 2);
 }

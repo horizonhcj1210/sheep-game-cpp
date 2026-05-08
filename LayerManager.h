@@ -8,6 +8,7 @@
 #include "Card.h"
 #include <vector>
 #include <set>
+#include <QPixmap>
 
 class Animator;
 
@@ -41,7 +42,11 @@ public:
     bool isCardFrozen(const Card* card) const;
     bool checkAndUnfreezeGroups(Animator* animator);
 
-    void draw(bool isFlashingWarning = false, bool hideCards = false) const;
+    void draw(QPainter& painter, bool isFlashingWarning = false, bool hideCards = false) const;
+
+void setHoveredCard(Card* card);
+void clearHoveredCard();
+Card* getHoveredCard() const { return hoveredCard_; }
 
 private:
     static constexpr int ADJACENT_OFFSETS[8][2] = {
@@ -60,6 +65,12 @@ private:
     bool cardsIntersect(const Card& a, const Card& b) const;
     Card* getCardAt(int layer, int stackIdx, int cardIdx);
     bool shuffleAnimating_;
+    mutable Card* hoveredCard_;
+    QPixmap cardIcons_[16];  // Pre-loaded card icon images
+    QImage cardImages_[16];  // Pre-loaded card icon images as QImage for reliable rendering
+
+    void drawIceEffect(QPainter& painter, const Card& card, int cardX, int cardY, quint64 currentTime) const;
+    void loadCardIcons();  // Load card icon images from files
 };
 
 inline int LayerManager::getTotalCardCount() const {

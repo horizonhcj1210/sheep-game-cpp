@@ -66,11 +66,24 @@ COLORREF Card::getBrightnessColor(float factor) const {
 }
 
 COLORREF Card::getPatternColor() const {
+    // Premium 2026 color palette - vibrant and saturated
     static const COLORREF PATTERN_COLORS[PATTERN_COUNT] = {
-        RGB(220, 50, 50), RGB(220, 120, 50), RGB(220, 180, 50), RGB(50, 180, 50),
-        RGB(50, 180, 150), RGB(50, 120, 220), RGB(150, 50, 220), RGB(220, 50, 150),
-        RGB(180, 120, 80), RGB(100, 100, 100), RGB(80, 160, 80), RGB(220, 80, 80),
-        RGB(80, 80, 200), RGB(200, 100, 150), RGB(100, 200, 200), RGB(150, 150, 80),
+        RGB(255, 80, 80),    // Vibrant red
+        RGB(255, 140, 60),   // Orange
+        RGB(255, 200, 60),   // Gold
+        RGB(80, 200, 100),   // Mint green
+        RGB(60, 180, 200),   // Teal
+        RGB(100, 140, 255),  // Sky blue
+        RGB(180, 100, 255),  // Purple
+        RGB(255, 100, 180),  // Pink
+        RGB(200, 160, 100),  // Tan
+        RGB(150, 150, 150),  // Silver
+        RGB(120, 200, 120),  // Lime
+        RGB(255, 120, 100),  // Coral
+        RGB(120, 120, 240),  // Indigo
+        RGB(240, 140, 180),  // Rose
+        RGB(100, 220, 220),  // Cyan
+        RGB(200, 180, 100),  // Olive
     };
     return PATTERN_COLORS[id % PATTERN_COUNT];
 }

@@ -51,41 +51,38 @@ Card* BlindCardArea::flipTopCard() {
     return card;
 }
 
-void BlindCardArea::draw() const {
+void BlindCardArea::draw(QPainter& painter) const {
+    painter.setRenderHint(QPainter::Antialiasing);
+
     for (int i = 0; i < static_cast<int>(cards_.size()); i++) {
         const Card& card = cards_[i];
         if (card.eliminated) continue;
 
         if (card.face == FACE_BACK) {
-            setfillcolor(RGB(180, 180, 180));
-            solidrectangle(card.pixelX, card.pixelY,
-                          card.pixelX + CARD_W, card.pixelY + CARD_H);
+            // Draw back of card - gray with diagonal lines
+            painter.fillRect(card.pixelX, card.pixelY, CARD_W, CARD_H, QColor(180, 180, 180));
 
-            setlinecolor(RGB(150, 150, 150));
-            setlinestyle(PS_SOLID, 1);
+            painter.setPen(QPen(QColor(150, 150, 150), 1));
             for (int j = 0; j < 5; j++) {
                 int offset = j * 20;
-                line(card.pixelX + offset, card.pixelY,
-                     card.pixelX, card.pixelY + offset);
+                painter.drawLine(card.pixelX + offset, card.pixelY,
+                               card.pixelX, card.pixelY + offset);
             }
         } else {
-            COLORREF color = card.getPatternColor();
-            setfillcolor(color);
-            solidrectangle(card.pixelX, card.pixelY,
-                          card.pixelX + CARD_W, card.pixelY + CARD_H);
+            // Draw front of card with pattern color
+            QColor cardColor = QColor::fromRgb(card.getPatternColor());
+            painter.fillRect(card.pixelX, card.pixelY, CARD_W, CARD_H, cardColor);
 
-            settextstyle(20, 0, L"Arial");
-            setbkcolor(color);
-            setcolor(WHITE);
-            wchar_t txt[4];
-            swprintf_s(txt, L"%d", card.id + 1);
-            outtextxy(card.pixelX + CARD_W / 2 - 10, card.pixelY + CARD_H / 2 - 10, txt);
+            // Draw number - white text centered on card
+            QString numStr = QString::number(card.id + 1);
+            QFont font("Arial", 16, QFont::Bold);
+            painter.setFont(font);
+            painter.setPen(QPen(Qt::white, 1));
+            painter.drawText(QRect(card.pixelX, card.pixelY, CARD_W, CARD_H), Qt::AlignCenter, numStr);
         }
 
-        setlinecolor(RGB(100, 100, 100));
-        setlinestyle(PS_SOLID, 1);
-        rectangle(card.pixelX, card.pixelY,
-                  card.pixelX + CARD_W, card.pixelY + CARD_H);
+        painter.setPen(QPen(QColor(100, 100, 100), 1));
+        painter.drawRect(card.pixelX, card.pixelY, CARD_W, CARD_H);
     }
 }
 
