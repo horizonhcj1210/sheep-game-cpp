@@ -51,7 +51,7 @@ constexpr int FRAME_TIME = 1000 / TARGET_FPS;
 constexpr int CARD_WIDTH = 80;
 constexpr int CARD_HEIGHT = 80;
 
-constexpr int LAYER_COUNT = 9;
+constexpr int LAYER_COUNT = 6;
 constexpr int MAX_STACK = 7;
 constexpr int PATTERN_COUNT = 16;
 constexpr int PATTERN_PER_LEVEL_MIN = 12;
@@ -59,11 +59,10 @@ constexpr int PATTERN_PER_LEVEL_MAX = 12;
 constexpr int MATCH_COUNT = 3;
 
 constexpr int LAYER_CARD_COUNTS[LAYER_COUNT] = {
-    64, 56, 42, 32, 20, 12, 6, 20, 20
+    64, 49, 64, 49, 64, 49
 };
-constexpr int PLAY_AREA_CARD_COUNT = 272;
-constexpr int TOTAL_CARD_COUNT = 272;
-constexpr int BLIND_CARD_COUNT = 24;
+constexpr int PLAY_AREA_CARD_COUNT = 339;
+constexpr int TOTAL_CARD_COUNT = 339;
 
 constexpr int POOL_MAX = 7;
 constexpr int SLOT_COUNT = 3;
@@ -79,15 +78,24 @@ enum CoverageType {
 
 enum CardState { CARD_NORMAL = 0, CARD_COVERED, CARD_SELECTED, CARD_ELIMINATED };
 enum CardFace { FACE_FRONT = 0, FACE_BACK };
-enum GameState { GAME_MENU = 0, GAME_PLAYING = 1, GAME_WIN, GAME_LOSE };
 
-enum ItemType {
-    ITEM_UNDO = 0, ITEM_SHUFFLE, ITEM_CLEAR, ITEM_COUNT
+// 游戏状态机：5种状态，根据状态决定渲染和逻辑
+enum GameState {
+    GAME_MENU = 0,     // 主菜单状态
+    GAME_PLAYING = 1,  // 游戏进行中
+    GAME_WIN,          // 通关胜利
+    GAME_LOSE,         // 游戏失败
+    GAME_SETTINGS      // 设置弹窗
 };
 
-constexpr int ITEM_UNDO_COUNT = 3;
-constexpr int ITEM_SHUFFLE_COUNT = 3;
+enum ItemType {
+    ITEM_UNDO = 0, ITEM_SHUFFLE, ITEM_CLEAR, ITEM_UNFREEZE, ITEM_COUNT
+};
+
+constexpr int ITEM_UNDO_COUNT = 1;
+constexpr int ITEM_SHUFFLE_COUNT = 1;
 constexpr int ITEM_CLEAR_COUNT = 1;
+constexpr int ITEM_UNFREEZE_COUNT = 1;
 
 constexpr float BRIGHTNESS_COVERED = 0.45f;
 const COLORREF SELECTED_BORDER_COLOR = qRgb(255, 0, 0);
@@ -170,9 +178,9 @@ struct Sheep {
 // ============================================================================
 // Sheep Migration Animation Constants
 // ============================================================================
-constexpr int SHEEP_MIGRATION_COUNT = 360;     // 360 sheep (6x original 60)
+constexpr int SHEEP_MIGRATION_COUNT = 49;    // 49 sheep (7x7)
 constexpr int SHEEP_MIGRATION_LAYERS = 3;     // 3 parallax layers
-constexpr float SHEEP_MIGRATION_SPEED = 200.0f; // Pixels per second
+constexpr float SHEEP_MIGRATION_SPEED = 400.0f; // Pixels per second
 constexpr int SHEEP_MIGRATION_TRIGGER_START = 1; // Trigger at menu show
 constexpr int SHEEP_MIGRATION_TRIGGER_GAME = 2;  // Trigger at game start
 constexpr float SHEEP_MIGRATION_DURATION = 4.0f; // 4 seconds total

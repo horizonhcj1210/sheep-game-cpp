@@ -13,7 +13,10 @@ Animator::Animator()
     isFlashing_(false), flashStartTime_(0),
     completedMoveCardId_(-1), hasMoveCompleted_(false), undoMoveCompleted_(false),
     isShuffleAnimating_(false), shuffleStartTime_(0),
-    shuffleCenterX_(0), shuffleCenterY_(0), shuffleAngle_(0), shuffleProgress_(0) {
+    shuffleCenterX_(0), shuffleCenterY_(0), shuffleAngle_(0), shuffleProgress_(0),
+    isIceCrackAnimating_(false), iceCrackStartTime_(0),
+    iceCrackX_(0), iceCrackY_(0), iceCrackW_(0), iceCrackH_(0), iceCrackCardId_(-1),
+    isGroupCrackAnimating_(false), groupCrackStartTime_(0) {
 }
 
 void Animator::reset() {
@@ -32,32 +35,34 @@ void Animator::reset() {
     shuffleCardIds_.clear();
 }
 
+// 消除动画：生成30个粒子向四周发射（20彩+10白闪光）
 void Animator::startEliminate(int x, int y, COLORREF color) {
-    // Phase 1: 20 main burst particles (circle type, with trails, moderate glow)
+    // ========== 第一阶段：20个主粒子 ==========
     for (int i = 0; i < 20; i++) {
         Particle p;
-        p.x = static_cast<float>(x + CARD_WIDTH / 2);
+        p.x = static_cast<float>(x + CARD_WIDTH / 2);   // 卡牌中心为发射点
         p.y = static_cast<float>(y + CARD_HEIGHT / 2);
 
+        // 随机角度(0-360°)转弧度，计算速度分量
         float angle = static_cast<float>(rand() % 360) * 3.14159f / 180.0f;
-        float speed = static_cast<float>((rand() % 200 + 50) / 100.0f);
-        p.vx = cosf(angle) * speed;
-        p.vy = sinf(angle) * speed;
+        float speed = static_cast<float>((rand() % 200 + 50) / 100.0f);  // 速度0.5-2.5
+        p.vx = cosf(angle) * speed;  // X方向速度分量
+        p.vy = sinf(angle) * speed;  // Y方向速度分量
 
-        p.color = color;
-        p.life = 0.5f;
-        p.psize = static_cast<float>(rand() % 5 + 2) / 10.0f;
+        p.color = color;                    // 使用卡牌自身颜色
+        p.life = 0.5f;                      // 生命期0.5秒
+        p.psize = static_cast<float>(rand() % 5 + 2) / 10.0f;  // 粒子大小0.2-0.6
         p.startLife = 0.5f;
         p.rotation = 0.0f;
         p.rotationSpeed = 0.0f;
-        p.hasTrail = true;
-        p.glow = 0.4f;
-        p.particleType = 0;  // circle
+        p.hasTrail = true;                   // 开启拖尾效果
+        p.glow = 0.4f;                       // 发光强度
+        p.particleType = 0;                  // 圆形粒子
 
         particles_.push_back(p);
     }
 
-    // Phase 2: 10 white sparkle particles (sparkle type, high glow, trails)
+    // ========== 第二阶段：10个白色闪光粒子 ==========
     for (int i = 0; i < 10; i++) {
         Particle p;
         p.x = static_cast<float>(x + CARD_WIDTH / 2);
@@ -66,17 +71,17 @@ void Animator::startEliminate(int x, int y, COLORREF color) {
         float angle = static_cast<float>(rand() % 360) * 3.14159f / 180.0f;
         float speed = static_cast<float>((rand() % 150 + 30) / 100.0f);
         p.vx = cosf(angle) * speed;
-        p.vy = sinf(angle) * speed - 0.5f;
+        p.vy = sinf(angle) * speed - 0.5f;  // Y方向速度减少，产生向上飘效果
 
-        p.color = WHITE;
+        p.color = WHITE;  // 白色高亮
         p.life = 0.5f;
-        p.psize = static_cast<float>(rand() % 3 + 1) / 10.0f;
+        p.psize = static_cast<float>(rand() % 3 + 1) / 10.0f;  // 更小0.1-0.4
         p.startLife = 0.5f;
         p.rotation = 0.0f;
         p.rotationSpeed = 0.0f;
         p.hasTrail = true;
-        p.glow = 0.8f;
-        p.particleType = 2;  // sparkle
+        p.glow = 0.8f;     // 更亮
+        p.particleType = 2;  // 闪光类型
 
         particles_.push_back(p);
     }
@@ -129,8 +134,8 @@ void Animator::startMove(int fromX, int fromY, int toX, int toY, int cardId, boo
     animQueue_.push_back(item);
 }
 
-void Animator::update(int currentTime) {
-    int deltaTime = currentTime - lastUpdate;
+void Animator::update(quint64 currentTime) {
+    int deltaTime = static_cast<int>(currentTime - lastUpdate);
     lastUpdate = currentTime;
     currentTime_ = currentTime;
 
@@ -147,7 +152,7 @@ void Animator::update(int currentTime) {
     }
 
     if (isFlashing_) {
-        int elapsed = currentTime_ - flashStartTime_;
+        int elapsed = static_cast<int>(currentTime_ - flashStartTime_);
         if (elapsed > 100) {
             isFlashing_ = false;
         }
@@ -170,7 +175,7 @@ void Animator::update(int currentTime) {
     }
 
     for (auto it = animQueue_.begin(); it != animQueue_.end(); ) {
-        int elapsed = currentTime_ - it->startTime;
+        int elapsed = static_cast<int>(currentTime_ - it->startTime);
         if (elapsed >= it->duration) {
             if (it->type == ANIM_TYPE_MOVE) {
                 completedMoveCardId_ = it->cardId;
@@ -187,9 +192,33 @@ void Animator::update(int currentTime) {
 
     // Update shuffle animation
     if (isShuffleAnimating_) {
-        int elapsed = currentTime_ - shuffleStartTime_;
+        int elapsed = static_cast<int>(currentTime_ - shuffleStartTime_);
         if (elapsed >= ANIM_SHUFFLE_DURATION) {
             isShuffleAnimating_ = false;
+        }
+    }
+
+    // Update ice crack animation
+    if (isIceCrackAnimating_) {
+        int elapsed = static_cast<int>(currentTime_ - iceCrackStartTime_);
+        int ICE_CRACK_DURATION = 300;
+        if (elapsed >= ICE_CRACK_DURATION) {
+            // Trigger ice shatter particles
+            startIceShatter(iceCrackX_, iceCrackY_);
+            isIceCrackAnimating_ = false;
+        }
+    }
+
+    // Update group ice crack animation
+    if (isGroupCrackAnimating_) {
+        int elapsed = static_cast<int>(currentTime_ - groupCrackStartTime_);
+        int GROUP_CRACK_DURATION = 300;
+        if (elapsed >= GROUP_CRACK_DURATION) {
+            // Trigger shatter particles for all cards in group
+            for (const auto& gcc : groupCrackCards_) {
+                startIceShatter(gcc.x, gcc.y);
+            }
+            isGroupCrackAnimating_ = false;
         }
     }
 }
@@ -275,7 +304,7 @@ void Animator::render(QPainter& painter) const {
     }
 
     for (const auto& anim : animQueue_) {
-        int elapsed = currentTime_ - anim.startTime;
+        int elapsed = static_cast<int>(currentTime_ - anim.startTime);
         float t = static_cast<float>(elapsed) / anim.duration;
         if (t < 0 || t > 1) continue;
 
@@ -306,7 +335,7 @@ void Animator::render(QPainter& painter) const {
 
     // Draw shuffle animation - vortex spiral effect
     if (isShuffleAnimating_) {
-        int elapsed = currentTime_ - shuffleStartTime_;
+        int elapsed = static_cast<int>(currentTime_ - shuffleStartTime_);
         float t = static_cast<float>(elapsed) / ANIM_SHUFFLE_DURATION;
         float currentAngle = fmodf(elapsed * 0.002f, 6.28318f);  // Rotation based on elapsed time
 
@@ -384,6 +413,89 @@ void Animator::render(QPainter& painter) const {
                        static_cast<int>(x + CARD_WIDTH), static_cast<int>(y + CARD_HEIGHT));
         }
     }
+
+    // Draw ice crack animation
+    if (isIceCrackAnimating_) {
+        int elapsed = static_cast<int>(currentTime_ - iceCrackStartTime_);
+        int ICE_CRACK_DURATION = 300;  // 300ms for crack to spread
+        int ICE_SHATTER_DELAY = 180;     // Shatter happens at 180ms
+
+        float progress = static_cast<float>(elapsed) / ICE_CRACK_DURATION;
+        if (progress > 1.0f) progress = 1.0f;
+
+        // Draw crack lines progressively
+        int numLines = static_cast<int>(crackLines_.size() / 2 * progress);
+        painter.setPen(QPen(QColor(200, 230, 255, 255), 2));
+
+        for (int i = 0; i < numLines && i < static_cast<int>(crackLines_.size() / 2); i++) {
+            float x1 = crackLines_[i * 2].first;
+            float y1 = crackLines_[i * 2].second;
+            float x2 = crackLines_[i * 2 + 1].first;
+            float y2 = crackLines_[i * 2 + 1].second;
+            painter.drawLine(static_cast<int>(x1), static_cast<int>(y1),
+                           static_cast<int>(x2), static_cast<int>(y2));
+        }
+
+        // Draw ice shards breaking off
+        if (elapsed > ICE_SHATTER_DELAY) {
+            float shatterProgress = static_cast<float>(elapsed - ICE_SHATTER_DELAY) / (ICE_CRACK_DURATION - ICE_SHATTER_DELAY);
+            // Draw 8 ice shard particles flying outward
+            painter.setBrush(QColor(200, 230, 255, 200));
+            painter.setPen(Qt::NoPen);
+            for (int i = 0; i < 8; i++) {
+                float angle = i * 3.14159f / 4.0f;
+                float dist = shatterProgress * 50.0f;
+                int sx = iceCrackX_ + iceCrackW_ / 2 + static_cast<int>(cos(angle) * dist);
+                int sy = iceCrackY_ + iceCrackH_ / 2 + static_cast<int>(sin(angle) * dist);
+                int size = 6 - static_cast<int>(shatterProgress * 4);
+                if (size > 0) {
+                    painter.drawEllipse(sx - size/2, sy - size/2, size, size);
+                }
+            }
+        }
+    }
+
+    // Draw group ice crack animation (for auto-unfreeze)
+    if (isGroupCrackAnimating_) {
+        int elapsed = static_cast<int>(currentTime_ - groupCrackStartTime_);
+        int GROUP_CRACK_DURATION = 300;
+        int GROUP_SHATTER_DELAY = 180;
+
+        float progress = static_cast<float>(elapsed) / GROUP_CRACK_DURATION;
+        if (progress > 1.0f) progress = 1.0f;
+
+        // Draw crack lines for each card in the group
+        for (const auto& gcc : groupCrackCards_) {
+            int numLines = static_cast<int>(gcc.crackLines.size() / 2 * progress);
+            painter.setPen(QPen(QColor(200, 230, 255, 255), 2));
+
+            for (int i = 0; i < numLines && i < static_cast<int>(gcc.crackLines.size() / 2); i++) {
+                float x1 = gcc.crackLines[i * 2].first;
+                float y1 = gcc.crackLines[i * 2].second;
+                float x2 = gcc.crackLines[i * 2 + 1].first;
+                float y2 = gcc.crackLines[i * 2 + 1].second;
+                painter.drawLine(static_cast<int>(x1), static_cast<int>(y1),
+                               static_cast<int>(x2), static_cast<int>(y2));
+            }
+
+            // Draw ice shards breaking off
+            if (elapsed > GROUP_SHATTER_DELAY) {
+                float shatterProgress = static_cast<float>(elapsed - GROUP_SHATTER_DELAY) / (GROUP_CRACK_DURATION - GROUP_SHATTER_DELAY);
+                painter.setBrush(QColor(200, 230, 255, 200));
+                painter.setPen(Qt::NoPen);
+                for (int i = 0; i < 8; i++) {
+                    float angle = i * 3.14159f / 4.0f;
+                    float dist = shatterProgress * 50.0f;
+                    int sx = gcc.x + gcc.w / 2 + static_cast<int>(cos(angle) * dist);
+                    int sy = gcc.y + gcc.h / 2 + static_cast<int>(sin(angle) * dist);
+                    int size = 6 - static_cast<int>(shatterProgress * 4);
+                    if (size > 0) {
+                        painter.drawEllipse(sx - size/2, sy - size/2, size, size);
+                    }
+                }
+            }
+        }
+    }
 }
 
 void Animator::startShuffleAnim(const std::vector<int>& xs, const std::vector<int>& ys,
@@ -452,6 +564,126 @@ void Animator::startIceShatter(int x, int y) {
         p.particleType = 0;  // circle
 
         particles_.push_back(p);
+    }
+}
+
+void Animator::startIceCrack(int x, int y, int w, int h, int cardId) {
+    isIceCrackAnimating_ = true;
+    iceCrackStartTime_ = currentTime_;
+    iceCrackX_ = x;
+    iceCrackY_ = y;
+    iceCrackW_ = w;
+    iceCrackH_ = h;
+    iceCrackCardId_ = cardId;
+
+    // Generate crack lines (will be revealed progressively)
+    crackLines_.clear();
+    int cx = x + w / 2;
+    int cy = y + h / 2;
+
+    // Main cracks from center to edges
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x), static_cast<float>(y)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x + w), static_cast<float>(y)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x), static_cast<float>(y + h)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x + w), static_cast<float>(y + h)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x), static_cast<float>(cy)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(x + w), static_cast<float>(cy)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(y)});
+
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+    crackLines_.push_back({static_cast<float>(cx), static_cast<float>(y + h)});
+
+    // Branch cracks
+    crackLines_.push_back({static_cast<float>(x + w/3), static_cast<float>(y + h/3)});
+    crackLines_.push_back({static_cast<float>(x + w/2), static_cast<float>(y)});
+
+    crackLines_.push_back({static_cast<float>(x + w/3), static_cast<float>(y + h/3)});
+    crackLines_.push_back({static_cast<float>(x), static_cast<float>(y + h/2)});
+
+    crackLines_.push_back({static_cast<float>(x + w*2/3), static_cast<float>(y + h*2/3)});
+    crackLines_.push_back({static_cast<float>(x + w), static_cast<float>(y + h/2)});
+
+    crackLines_.push_back({static_cast<float>(x + w*2/3), static_cast<float>(y + h*2/3)});
+    crackLines_.push_back({static_cast<float>(x + w/2), static_cast<float>(y + h)});
+}
+
+void Animator::startIceCrackGroup(const std::vector<std::tuple<int, int, int, int, int>>& cards) {
+    if (cards.empty()) return;
+
+    isGroupCrackAnimating_ = true;
+    groupCrackStartTime_ = currentTime_;
+    groupCrackCards_.clear();
+
+    for (const auto& card : cards) {
+        int x = std::get<0>(card);
+        int y = std::get<1>(card);
+        int w = std::get<2>(card);
+        int h = std::get<3>(card);
+        int cardId = std::get<4>(card);
+
+        GroupCrackCard gcc;
+        gcc.x = x;
+        gcc.y = y;
+        gcc.w = w;
+        gcc.h = h;
+        gcc.cardId = cardId;
+
+        // Generate crack lines for this card
+        int cx = x + w / 2;
+        int cy = y + h / 2;
+
+        // Main cracks from center to edges
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x), static_cast<float>(y)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x + w), static_cast<float>(y)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x), static_cast<float>(y + h)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x + w), static_cast<float>(y + h)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x), static_cast<float>(cy)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(x + w), static_cast<float>(cy)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(y)});
+
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(cy)});
+        gcc.crackLines.push_back({static_cast<float>(cx), static_cast<float>(y + h)});
+
+        // Branch cracks
+        gcc.crackLines.push_back({static_cast<float>(x + w/3), static_cast<float>(y + h/3)});
+        gcc.crackLines.push_back({static_cast<float>(x + w/2), static_cast<float>(y)});
+
+        gcc.crackLines.push_back({static_cast<float>(x + w/3), static_cast<float>(y + h/3)});
+        gcc.crackLines.push_back({static_cast<float>(x), static_cast<float>(y + h/2)});
+
+        gcc.crackLines.push_back({static_cast<float>(x + w*2/3), static_cast<float>(y + h*2/3)});
+        gcc.crackLines.push_back({static_cast<float>(x + w), static_cast<float>(y + h/2)});
+
+        gcc.crackLines.push_back({static_cast<float>(x + w*2/3), static_cast<float>(y + h*2/3)});
+        gcc.crackLines.push_back({static_cast<float>(x + w/2), static_cast<float>(y + h)});
+
+        groupCrackCards_.push_back(gcc);
     }
 }
 

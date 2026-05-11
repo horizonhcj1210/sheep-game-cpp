@@ -27,6 +27,7 @@ public:
     int getLayerRemainingCount(int layer) const;
 
     Card* hitTest(int px, int py);
+    Card* hitTestIgnoreFrozen(int px, int py);  // For unfreeze mode
     bool isCardCovered(const Card* card) const;
     bool canCardBeClicked(const Card* card) const;
 
@@ -41,6 +42,7 @@ public:
 
     bool isCardFrozen(const Card* card) const;
     bool checkAndUnfreezeGroups(Animator* animator);
+    bool checkAndUnfreezeGroupsWithAnim(Animator* animator);
 
     void draw(QPainter& painter, bool isFlashingWarning = false, bool hideCards = false) const;
 

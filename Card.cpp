@@ -39,18 +39,18 @@ int Card::getBottom() const {
     return pixelY + height;
 }
 
+// AABB矩形碰撞检测：判断鼠标点击坐标是否在卡牌范围内
 bool Card::hitTest(int px, int py) const {
-    if (eliminated || face == FACE_BACK) return false;
+    if (eliminated || face == FACE_BACK) return false;  // 已消除或背面的卡不响应点击
     return px >= pixelX && px <= getRight() && py >= pixelY && py <= getBottom();
 }
 
+// 判断这张卡是否被另一张卡牌遮挡（用于检测是否可以点击）
 bool Card::isCoveredBy(const Card& upper) const {
-    if (upper.eliminated) return false;
-
+    if (upper.eliminated) return false;  // 上层卡已消除则不产生遮挡
     Rect myRect = getRect();
     Rect upperRect = upper.getRect();
-
-    return myRect.intersects(upperRect);
+    return myRect.intersects(upperRect);  // 两个矩形相交则说明被遮挡
 }
 
 bool Card::isPointCoveredBy(const Card& upper, int testX, int testY) const {

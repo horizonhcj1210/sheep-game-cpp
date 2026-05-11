@@ -89,47 +89,47 @@ void LevelGenerator::generatePatternSequence(std::vector<int>& patterns, int tot
 // 6 layers: 8x8, 7x7, 8x8, 7x7, 8x8, 7x7
 // Odd layers (1,3,5) offset by 0.5 for 1/4 blocking
 void LevelGenerator::assignPlayAreaPositions(std::vector<Card>& cards) {
-    const int CARD = 70;
-    const int GAP = 4;
-    const int STEP = CARD + GAP;   // 74
-    const int HALF = STEP / 2;     // 37
+    const int CARD = 70;        // 卡牌尺寸70像素
+    const int GAP = 4;           // 卡牌间距4像素
+    const int STEP = CARD + GAP; // 74，一个卡位占74像素
+    const int HALF = STEP / 2;   // 37，半个卡位（用于偏移）
 
-    const int WW = 1200;
-    const int CX = WW / 2;  // 600
+    const int WW = 1200;        // 窗口宽度
+    const int CX = WW / 2;      // 600，窗口中心X坐标
 
-    // Layer config: {cols, rows, offset? (0=no, 1=yes)}
-    // 8x8(64), 7x7(49), 8x8(64), 7x7(49), 8x8(64), 7x7(49) = 339
+    // 图层配置：{列数, 行数, 是否偏移0.5格}
+    // 8×8无偏移，7×7偏移0.5格实现1/4遮挡
     const int layerConfig[6][3] = {
-        {8, 8, 0},   // Layer 0: 8x8, no offset
-        {7, 7, 1},   // Layer 1: 7x7, offset +0.5
-        {8, 8, 0},   // Layer 2: 8x8, no offset
-        {7, 7, 1},   // Layer 3: 7x7, offset +0.5
-        {8, 8, 0},   // Layer 4: 8x8, no offset
-        {7, 7, 1}    // Layer 5: 7x7, offset +0.5
+        {8, 8, 0},   // Layer 0: 8×8，无偏移
+        {7, 7, 1},   // Layer 1: 7×7，偏移0.5格 ← 核心设计
+        {8, 8, 0},   // Layer 2: 8×8，无偏移
+        {7, 7, 1},   // Layer 3: 7×7，偏移0.5格
+        {8, 8, 0},   // Layer 4: 8×8，无偏移
+        {7, 7, 1}    // Layer 5: 7×7，偏移0.5格
     };
 
-    // 8x8 grid centered: 7*STEP=518 pixels wide, from x=341 to 859
+    // 8×8网格起始坐标（居中计算）
     const int baseCols = 8;
     const int baseRows = 8;
     const int baseX = CX - baseCols * STEP / 2;  // 320
-    const int baseY = 30;  // Raised from negative value
+    const int baseY = 30;  // Y起始坐标
 
     int idx = 0;
 
     for (int L = 0; L < 6 && idx < (int)cards.size(); L++) {
         int cols = layerConfig[L][0];
         int rows = layerConfig[L][1];
-        int offset = layerConfig[L][2];
+        int offset = layerConfig[L][2];  // 0=无偏移，1=偏移0.5格
 
         int xOffset = (baseCols - cols) * STEP / 2;
         int yOffset = (baseRows - rows) * STEP / 2;
 
-        // offset=1: 7x7卡中心对准8x8格点（卡四角交汇处）
-        // 8x8格点在 baseX + c*STEP，卡中心在 baseX + c*STEP + CARD/2
-        // 7x7卡角需在 baseX + c*STEP - CARD/2 才能让卡中心对齐格点
+        // ========== 核心1/4遮挡算法 ==========
+        // 7×7层偏移37像素，使卡四角对准下层8×8的格点
+        // 这样每个角只挡住下层卡片的1/4，玩家能看到三個角
         if (offset) {
-            xOffset = HALF;  // 居中
-            yOffset = HALF;  // 居中
+            xOffset = HALF;  // 37像素
+            yOffset = HALF;  // 37像素
         }
 
         for (int r = 0; r < rows && idx < (int)cards.size(); r++) {
@@ -140,7 +140,7 @@ void LevelGenerator::assignPlayAreaPositions(std::vector<Card>& cards) {
                 cards[idx].pixelX = px;
                 cards[idx].pixelY = py;
                 cards[idx].layer = L;
-                cards[idx].isExposed = (L >= 1);
+                cards[idx].isExposed = (L >= 1);  // L>=1初始可点击
                 idx++;
             }
         }
@@ -208,23 +208,28 @@ void LevelGenerator::getGridCoords(int layer, int pixelX, int pixelY, int& outGr
     if (outGridY > gridSize - 1) outGridY = gridSize - 1;
 }
 
+// 每层随机选择FROZEN_CARDS_PER_LAYER张卡牌进行冰冻
 void LevelGenerator::selectFrozenCards(std::vector<Card>& cards) {
     for (int layer = 0; layer < FROZEN_LAYER_COUNT; layer++) {
         std::vector<int> indicesInLayer;
 
+        // 收集该层所有卡牌的索引
         for (int i = 0; i < (int)cards.size(); i++) {
             if (cards[i].layer == layer) {
                 indicesInLayer.push_back(i);
             }
         }
 
+        // Fisher-Yates洗牌算法打乱索引顺序
         std::random_shuffle(indicesInLayer.begin(), indicesInLayer.end());
+
+        // 取前N个作为冰冻卡（FROZEN_CARDS_PER_LAYER=8）
         int frozenCount = indicesInLayer.size() < (size_t)FROZEN_CARDS_PER_LAYER ?
                           (int)indicesInLayer.size() : FROZEN_CARDS_PER_LAYER;
 
         for (int i = 0; i < frozenCount; i++) {
             cards[indicesInLayer[i]].isFrozen = true;
-            cards[indicesInLayer[i]].frozenGroupId = -1;
+            cards[indicesInLayer[i]].frozenGroupId = -1;  // 临时-1，后续BFS会重新分配
         }
     }
 }

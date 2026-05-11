@@ -109,6 +109,27 @@ Card* LayerManager::hitTest(int px, int py) {
     return nullptr;
 }
 
+Card* LayerManager::hitTestIgnoreFrozen(int px, int py) {
+    for (int l = LAYER_COUNT - 1; l >= 0; l--) {
+        for (auto& stack : layers_[l]) {
+            Card* top = stack.getTopCard();
+            if (!top) continue;
+            if (top->eliminated) continue;
+            if (top->face == FACE_BACK) continue;
+
+            if (px >= top->pixelX && px <= top->getRight() &&
+                py >= top->pixelY && py <= top->getBottom()) {
+                // Skip frozen check for unfreeze mode
+                bool covered = isCardCovered(top);
+                if (!covered) {
+                    return top;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
 bool LayerManager::isCardCovered(const Card* card) const {
     if (card->eliminated) return true;
 
@@ -376,37 +397,29 @@ void LayerManager::draw(QPainter& painter, bool isFlashingWarning, bool hideCard
                 int hoverOffset = isHovered ? -3 : 0;
                 int shadowOffset = isHovered ? 2 : 4;
 
-                // === SIMPLE CARTOON CARD (No green base) ===
+                // === CARD WITH BLACK BORDER (ROUNDED) ===
                 int cardX = card.pixelX;
                 int cardY = card.pixelY;
                 int w = card.width > 0 ? card.width : 80;
                 int h = card.height > 0 ? card.height : 80;
+                int radius = 8;  // Corner radius
 
-                // Solid cream background
-                painter.fillRect(cardX, cardY, w, h, QColor(50, 50, 50));
-
-                // Pure black border
-                painter.setPen(QPen(Qt::black, 2));
-                painter.drawRect(cardX, cardY, w, h);
-
-                // Icon (centered, 75% of card size)
+                // Draw rounded card image
                 if (card.id >= 0 && card.id < 16 && !cardImages_[card.id].isNull()) {
-                    int iconSize = w * 0.75;
-                    QRect iconRect(cardX + (w - iconSize) / 2,
-                                  cardY + (h - iconSize) / 2,
-                                  iconSize, iconSize);
+                    QRect iconRect(cardX, cardY, w, h);
                     painter.drawImage(iconRect, cardImages_[card.id]);
                 }
 
-                // === SELECTION HIGHLIGHT ===
-                if (card.selected) {
-                    ex.setlinecolor(SELECTED_BORDER_COLOR);
-                    ex.setlinestyle(PS_SOLID, SELECTED_BORDER_WIDTH);
-                    ex.rectangle(cardX - 3, cardY - 3,
-                              cardX + card.width + 3, cardY + card.height + 3);
-                    ex.setlinestyle(PS_SOLID, 1);
-                    ex.setlinecolor(covered ? RGB(80, 80, 80) : RGB(50, 50, 50));
+                // Covered cards: add dark overlay to distinguish
+                if (covered) {
+                    painter.fillRect(cardX, cardY, w, h, QColor(0, 0, 0, 100));
                 }
+
+                // Black rounded border
+                painter.setPen(QPen(Qt::black, 3));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(cardX, cardY, w, h, radius, radius);
+
                 // === FROZEN CARD OVERLAY ===
                 if (card.isFrozen) {
                     drawIceEffect(painter, card, cardX, cardY, currentTime);
@@ -522,46 +535,74 @@ bool LayerManager::checkAndUnfreezeGroups(Animator* animator) {
 
     return anyUnfrozen;
 }
+
+bool LayerManager::checkAndUnfreezeGroupsWithAnim(Animator* animator) {
+    if (!animator) return checkAndUnfreezeGroups(nullptr);
+
+    bool anyUnfrozen = false;
+    std::vector<std::tuple<int, int, int, int, int>> cardsToCrack;
+
+    for (int layer = 0; layer < FROZEN_LAYER_COUNT; layer++) {
+        std::set<int> groupsToUnfreeze;
+
+        std::set<int> frozenGroups = getFrozenGroupsInLayer(layer);
+        for (int groupId : frozenGroups) {
+            if (canGroupUnfreeze(layer, groupId)) {
+                groupsToUnfreeze.insert(groupId);
+            }
+        }
+
+        for (int groupId : groupsToUnfreeze) {
+            // Collect cards in this group for crack animation
+            for (auto& stack : layers_[layer]) {
+                for (auto& card : stack.cards) {
+                    if (card.isFrozen && card.frozenGroupId == groupId) {
+                        cardsToCrack.push_back(std::make_tuple(
+                            card.pixelX, card.pixelY, card.width, card.height, card.id));
+                    }
+                }
+            }
+            unfreezeGroup(layer, groupId);
+            anyUnfrozen = true;
+        }
+    }
+
+    // Start group crack animation if there are cards to crack
+    if (!cardsToCrack.empty()) {
+        animator->startIceCrackGroup(cardsToCrack);
+    }
+
+    return anyUnfrozen;
+}
 void LayerManager::drawIceEffect(QPainter& painter, const Card& card,
                                  int cardX, int cardY, quint64 currentTime) const {
     int pw = card.width;
     int ph = card.height;
-    int cx = cardX + pw / 2;
-    int cy = cardY + ph / 2;
 
-    // === 1. SIMPLE BORDER GLOW (subtle) ===
-    float glowPulse = (sinf(currentTime * 0.008f) + 1.0f) * 0.5f;
-    int glowAlpha = static_cast<int>(60 + glowPulse * 40);
-    painter.setPen(QPen(QColor(150, 200, 255, glowAlpha), 2));
+    // === 1. FULL CARD ICE BLUE TINT (semi-transparent blue overlay) ===
+    painter.fillRect(cardX, cardY, pw, ph, QColor(100, 180, 255, 80));
+
+    // === 2. THICK GLOWING ICE BORDER (multiple layers) ===
+    float glowPulse = (sinf(currentTime * 0.005f) + 1.0f) * 0.5f;
+    // Outer glow (largest, most transparent)
+    painter.setPen(QPen(QColor(150, 220, 255, 50 + glowPulse * 30), 6));
     painter.setBrush(Qt::NoBrush);
-    painter.drawRect(cardX - 1, cardY - 1, pw + 2, ph + 2);
+    painter.drawRoundedRect(cardX - 4, cardY - 4, pw + 8, ph + 8, 10, 10);
 
-    // === 2. SIMPLE SNOWFLAKE (centered, smaller) ===
-    int radius = 12;  // Smaller than before
-    float rotation = currentTime * 0.0017f;
+    // Middle glow
+    painter.setPen(QPen(QColor(180, 235, 255, 100 + glowPulse * 50), 4));
+    painter.drawRoundedRect(cardX - 2, cardY - 2, pw + 4, ph + 4, 9, 9);
 
-    painter.save();
-    painter.translate(cx, cy);
-    painter.rotate(rotation * 180.0f / 3.14159f);
-    painter.setPen(QPen(QColor(200, 230, 255), 1.5));
+    // Inner solid ice border
+    painter.setPen(QPen(QColor(200, 240, 255, 200), 3));
+    painter.drawRoundedRect(cardX, cardY, pw, ph, 8, 8);
 
-    // 6 arms, simple lines
-    for (int arm = 0; arm < 6; arm++) {
-        float angle = arm * 3.14159f / 3.0f;
-        painter.drawLine(0, 0, cos(angle) * radius, sin(angle) * radius);
-    }
-
-    // Small center circle
-    painter.setBrush(QColor(220, 240, 255));
-    painter.drawEllipse(QPointF(0, 0), 3, 3);
-    painter.restore();
-
-    // === 3. MINIMAL CORNER CRYSTALS (1 per corner) ===
-    painter.setBrush(QColor(200, 230, 255));
+    // === 3. FROST SPOTS scattered on card ===
+    painter.setBrush(QColor(220, 240, 255, 180));
     painter.setPen(Qt::NoPen);
-    // Just 4 small dots at corners
-    painter.drawEllipse(QPointF(cardX + 5, cardY + 5), 2, 2);
-    painter.drawEllipse(QPointF(cardX + pw - 5, cardY + 5), 2, 2);
-    painter.drawEllipse(QPointF(cardX + 5, cardY + ph - 5), 2, 2);
-    painter.drawEllipse(QPointF(cardX + pw - 5, cardY + ph - 5), 2, 2);
+    // Scattered frost dots
+    painter.drawEllipse(QPointF(cardX + pw * 0.2f, cardY + ph * 0.3f), 4, 4);
+    painter.drawEllipse(QPointF(cardX + pw * 0.8f, cardY + ph * 0.3f), 4, 4);
+    painter.drawEllipse(QPointF(cardX + pw * 0.3f, cardY + ph * 0.7f), 3, 3);
+    painter.drawEllipse(QPointF(cardX + pw * 0.7f, cardY + ph * 0.7f), 3, 3);
 }

@@ -31,11 +31,12 @@ enum AnimType {
     ANIM_TYPE_MOVE,
     ANIM_TYPE_SHUFFLE,
     ANIM_TYPE_ICE_SHATTER,
+    ANIM_TYPE_ICE_CRACK,
 };
 
 struct AnimItem {
     AnimType type;
-    int startTime;
+    quint64 startTime;
     int duration;
     int x, y;
     int param1, param2;
@@ -57,12 +58,16 @@ public:
     void startFlash();
     void startMove(int fromX, int fromY, int toX, int toY, int cardId, bool isUndo = false);
     void startIceShatter(int x, int y);
+    void startIceCrack(int x, int y, int w, int h, int cardId);
+    void startIceCrackGroup(const std::vector<std::tuple<int, int, int, int, int>>& cards);
+    bool isIceCrackAnimating() const { return isIceCrackAnimating_; }
+    bool isGroupCrackAnimating() const { return isGroupCrackAnimating_; }
 
     bool isPlaying() const;
     bool isShaking() const;
     bool isFlashing() const;
 
-    void update(int currentTime);
+    void update(quint64 currentTime);
     void render(QPainter& painter) const;
 
     int getShakeOffsetX() const;
@@ -78,8 +83,8 @@ public:
     bool isShuffleAnimating() const;
 
 private:
-    int currentTime_;
-    int lastUpdate;
+    quint64 currentTime_;
+    quint64 lastUpdate;
     bool isShaking_;
     float trauma_;
     float traumaDecay_;
@@ -87,7 +92,7 @@ private:
     float shakeOffsetX_;
     float shakeOffsetY_;
     bool isFlashing_;
-    int flashStartTime_;
+    quint64 flashStartTime_;
     std::vector<Particle> particles_;
     std::vector<AnimItem> animQueue_;
     int completedMoveCardId_;
@@ -95,7 +100,7 @@ private:
     bool undoMoveCompleted_;
 
     bool isShuffleAnimating_;
-    int shuffleStartTime_;
+    quint64 shuffleStartTime_;
     std::vector<int> shuffleXs_, shuffleYs_;
     std::vector<int> shuffleCardIds_;
     // Vortex shuffle animation
@@ -104,6 +109,23 @@ private:
     std::vector<int> shuffleTargetXs_, shuffleTargetYs_;
     std::vector<float> shuffleStartAngles_;
     std::vector<float> shuffleRadius_;
+
+    // Ice crack animation
+    bool isIceCrackAnimating_;
+    quint64 iceCrackStartTime_;
+    int iceCrackX_, iceCrackY_;
+    int iceCrackW_, iceCrackH_;
+    int iceCrackCardId_;
+    std::vector<std::pair<float, float>> crackLines_;  // Crack line segments
+
+    // Group ice crack animation (for group unfreeze)
+    bool isGroupCrackAnimating_;
+    quint64 groupCrackStartTime_;
+    struct GroupCrackCard {
+        int x, y, w, h, cardId;
+        std::vector<std::pair<float, float>> crackLines;
+    };
+    std::vector<GroupCrackCard> groupCrackCards_;
 };
 
 inline bool Animator::isPlaying() const {

@@ -96,15 +96,9 @@ void TempSlot::draw(QPainter& painter) {
 
         int id = queue_[i];
 
-        // Draw cream background
-        painter.fillRect(x, y, SLOT_W, SLOT_H, QColor(50, 50, 50));
-        painter.setPen(QPen(Qt::black, 2));
-        painter.drawRect(x, y, SLOT_W, SLOT_H);
-
-        // Draw icon if available, otherwise fallback to number text
+        // Draw icon filling entire slot
         if (id >= 0 && id < 16 && !cardImages_[id].isNull()) {
-            int iconSize = SLOT_W - 10;
-            QRect iconRect(x + (SLOT_W - iconSize) / 2, y + (SLOT_H - iconSize) / 2, iconSize, iconSize);
+            QRect iconRect(x, y, SLOT_W, SLOT_H);
             painter.drawImage(iconRect, cardImages_[id]);
         } else {
             QString numStr = QString::number(id + 1);
@@ -113,6 +107,10 @@ void TempSlot::draw(QPainter& painter) {
             painter.setPen(QPen(Qt::white, 1));
             painter.drawText(QRect(x, y, SLOT_W, SLOT_H), Qt::AlignCenter, numStr);
         }
+        // Black rounded border
+        painter.setPen(QPen(Qt::black, 2));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(x, y, SLOT_W, SLOT_H, 6, 6);
     }
 }
 

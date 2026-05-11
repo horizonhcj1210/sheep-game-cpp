@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QMediaPlayer>
 #include <QAudioOutput>
+#include <QPixmap>
 #include "Common.h"
 #include "Card.h"
 #include "LayerManager.h"
@@ -12,8 +13,7 @@
 #include "Animator.h"
 #include "LevelGenerator.h"
 
-class Game
-{
+class Game {
 public:
     Game();
 
@@ -28,8 +28,12 @@ public:
     void drawClouds() const;
     bool isInMenu() const { return state_ == GAME_MENU; }
     Rect getStartButtonRect() const { return { 500, 380, 200, 60 }; }
+    Rect getSettingsButtonRect() const { return { 20, 20, 38, 38 }; }
+    Rect getRestartButtonInPopupRect() const { return { 450, 320, 200, 60 }; }
     Rect getItemButtonRect(ItemType t) const { (void)t; return { 0,0,0,0 }; }
     Rect getRestartButtonRect() const { return { 0,0,0,0 }; }
+    Rect getWinBackButtonRect() const { return { 388, 664, 423, 40 }; }
+    Rect getLoseBackButtonRect() const { return { 398, 568, 403, 77 }; }
     bool isMouseOverStartButton() const;
 
 private:
@@ -73,6 +77,7 @@ private:
     void drawItemBar(QPainter& painter);
     void drawWinScreen(QPainter& painter);
     void drawLoseScreen(QPainter& painter);
+    void drawSettingsPopup(QPainter& painter);
     void drawBackground(QPainter& painter);
     void drawGrass(QPainter& painter) const;
     void initGrass();
@@ -101,6 +106,22 @@ private:
     QAudioOutput* bgmAudioOutput_;
     void initBGM();
     void playBGM();
+
+    // Background image
+    QPixmap backgroundImage_;
+    QPixmap winBackgroundImage_;
+    QPixmap loseBackgroundImage_;
+    QPixmap sheepImage_;  // Sheep image for migration animation
+
+    // Settings button
+    QPixmap settingsButton_;
+
+    // Unfreeze animation tracking
+    Card* unfreezingCard_;
+
+    // Settings
+    bool musicEnabled_;
+    Rect getMusicButtonRect() const { return { 450, 400, 200, 60 }; }
 };
 
 inline GameState Game::getState() const { return state_; }

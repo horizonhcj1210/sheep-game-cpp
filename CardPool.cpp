@@ -114,17 +114,9 @@ void CardPool::draw(QPainter& painter, bool isWarning) const {
         if (slots_[i] != -1) {
             int id = slots_[i];
 
-            // Draw card background - solid cream
-            painter.fillRect(x, y, CARD_W, CARD_H, QColor(50, 50, 50));
-
-            // Card border - pure black
-            painter.setPen(QPen(Qt::black, 2));
-            painter.drawRect(x, y, CARD_W, CARD_H);
-
-            // Draw icon if available
+            // Draw icon filling entire slot
             if (id >= 0 && id < 16 && !cardImages_[id].isNull()) {
-                int iconSize = qMin(CARD_W, CARD_H) - 10;
-                QRect iconRect(x + (CARD_W - iconSize) / 2, y + (CARD_H - iconSize) / 2, iconSize, iconSize);
+                QRect iconRect(x, y, CARD_W, CARD_H);
                 painter.drawImage(iconRect, cardImages_[id]);
             } else {
                 // Fallback to number if icon not loaded
@@ -132,14 +124,17 @@ void CardPool::draw(QPainter& painter, bool isWarning) const {
                 QFont font("Arial", 16, QFont::Bold);
                 painter.setFont(font);
                 painter.setPen(QPen(Qt::white, 1));
-                painter.setBackgroundMode(Qt::TransparentMode);
                 painter.drawText(QRect(x, y, CARD_W, CARD_H), Qt::AlignCenter, numStr);
             }
+            // Black rounded border
+            painter.setPen(QPen(Qt::black, 2));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(x, y, CARD_W, CARD_H, 6, 6);
         } else {
-            // Empty slot - light wood color
-            painter.fillRect(x, y, CARD_W, CARD_H, QColor(200, 170, 130));
-            painter.setPen(QPen(QColor(139, 90, 43), 1));
-            painter.drawRect(x, y, CARD_W, CARD_H);
+            // Empty slot
+            painter.fillRect(x, y, CARD_W, CARD_H, QColor(80, 80, 80));
+            painter.setPen(QPen(Qt::black, 1));
+            painter.drawRoundedRect(x, y, CARD_W, CARD_H, 6, 6);
         }
     }
 }

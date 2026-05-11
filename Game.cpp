@@ -1,14 +1,18 @@
 #include "../header/Game.h"
+#include <QDebug>
 #include <QDir>
 #include <QUrl>
 #include <QFileInfo>
+#include <QCoreApplication>
+#include <QTimer>
 #include <algorithm>
 #include <cstdlib>
 
 Game::Game()
     : state_(GAME_MENU), activeItem_(ITEM_COUNT), tempSlotUsed_(false), mouseX_(0), mouseY_(0),
       sheepMigrationActive_(false), sheepMigrationTrigger_(0), sheepMigrationProgress_(0.0f),
-      bgmPlayer_(nullptr), bgmAudioOutput_(nullptr) {
+      bgmPlayer_(nullptr), bgmAudioOutput_(nullptr), unfreezingCard_(nullptr),
+      musicEnabled_(true) {
     for (int i = 0; i < ITEM_COUNT; i++) {
         itemCounts_[i] = 0;
     }
@@ -16,6 +20,18 @@ Game::Game()
     initMenuParticles();
     initFlock();
     initBGM();
+    // Load background image
+    backgroundImage_.load("C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\bg.png");
+    // Load win background image
+    winBackgroundImage_.load("C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\win_background.png");
+    // Load lose background image
+    loseBackgroundImage_.load("C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\lose_background.png");
+    // Load settings button
+    settingsButton_.load("C:\\Users\\Chunjie Hao\\source\\repos\\sheep\\sheep\\settings_btn.png");
+    // Load sheep image for migration
+    QString sheepPath = QDir::toNativeSeparators("C:/Users/Chunjie Hao/Desktop/sucai/b060f8f8-092c-4fda-a03a-e7200ab8929c.png");
+    sheepImage_.load(sheepPath);
+    qDebug() << "Sheep image loaded:" << sheepImage_.width() << "x" << sheepImage_.height();
     // Start migration animation at program launch
     startSheepMigration(SHEEP_MIGRATION_TRIGGER_START);
 }
@@ -36,6 +52,7 @@ void Game::init() {
     itemCounts_[ITEM_UNDO] = ITEM_UNDO_COUNT;
     itemCounts_[ITEM_SHUFFLE] = ITEM_SHUFFLE_COUNT;
     itemCounts_[ITEM_CLEAR] = ITEM_CLEAR_COUNT;
+    itemCounts_[ITEM_UNFREEZE] = ITEM_UNFREEZE_COUNT;
     activeItem_ = ITEM_COUNT;
     state_ = GAME_PLAYING;
     tempSlotUsed_ = false;
@@ -55,14 +72,21 @@ void Game::draw(QPainter& painter) {
     painter.fillRect(QRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT), QColor::fromRgb(30, 100, 50));
 
     drawBackground(painter);
-    drawGrass(painter);
+    // drawGrass(painter);  // Disabled grass
     layerMgr_.draw(painter, false, animator_.isShuffleAnimating());
     selectSlot_.draw(painter);
     tempSlot_.draw(painter);
     drawItemBar(painter);
 
+    // Draw settings button (top-left corner)
+    if (!settingsButton_.isNull()) {
+        Rect settingsRect = getSettingsButtonRect();
+        painter.drawPixmap(settingsRect.x, settingsRect.y, settingsRect.w, settingsRect.h, settingsButton_);
+    }
+
     if (state_ == GAME_WIN) drawWinScreen(painter);
     else if (state_ == GAME_LOSE) drawLoseScreen(painter);
+    else if (state_ == GAME_SETTINGS) drawSettingsPopup(painter);
     animator_.render(painter);
 }
 
@@ -83,6 +107,12 @@ void Game::update(int deltaTime) {
     if (state_ != GAME_PLAYING) return;
     animator_.update(getCurrentTick());
 
+    // Check if unfreeze animation completed
+    if (unfreezingCard_ && !animator_.isIceCrackAnimating() && !animator_.isGroupCrackAnimating()) {
+        unfreezingCard_->isFrozen = false;
+        unfreezingCard_ = nullptr;
+    }
+
     // Check for completed move animations
     int cardId = animator_.getCompletedMoveCardId();
     if (cardId >= 0) {
@@ -93,7 +123,7 @@ void Game::update(int deltaTime) {
         }
         animator_.clearCompletedMove();
 
-        layerMgr_.checkAndUnfreezeGroups(&animator_);
+        layerMgr_.checkAndUnfreezeGroupsWithAnim(&animator_);
     }
 
     if (layerMgr_.getRemainingCardCount() == 0 && selectSlot_.isEmpty()) {
@@ -119,12 +149,17 @@ static void drawRoundedRect(QPainter* painter, int x, int y, int w, int h, int r
 
 void Game::drawItemBar(QPainter& painter) {
     EasyXWrapper ex(&painter);
-    const int bx[] = { 400, 520, 640 };
-    const wchar_t* names[] = { L"撤销", L"洗牌", L"清除" };
-    ItemType types[] = { ITEM_UNDO, ITEM_SHUFFLE, ITEM_CLEAR };
+    const int startX = 20;
+    const int startY = 120;
+    const int buttonW = 80;
+    const int buttonH = 50;
+    const int gap = 15;
+    const wchar_t* names[] = { L"撤销", L"洗牌", L"清除", L"解冻" };
+    ItemType types[] = { ITEM_UNDO, ITEM_SHUFFLE, ITEM_CLEAR, ITEM_UNFREEZE };
 
-    for (int i = 0; i < 3; i++) {
-        int x = bx[i], y = 750, w = 80, h = 40;
+    for (int i = 0; i < 4; i++) {
+        int x = startX;
+        int y = startY + i * (buttonH + gap);
         bool available = itemCounts_[types[i]] > 0;
 
         // Blue-purple gradient for modern look
@@ -132,25 +167,25 @@ void Game::drawItemBar(QPainter& painter) {
         COLORREF gradBottom = available ? RGB(60, 60, 120) : RGB(40, 40, 70);
 
         // Draw gradient background
-        for (int py = y; py < y + h; py++) {
-            float t = static_cast<float>(py - y) / h;
+        for (int py = y; py < y + buttonH; py++) {
+            float t = static_cast<float>(py - y) / buttonH;
             int r = static_cast<int>(lerp(GetRValue(gradTop), GetRValue(gradBottom), t));
             int g = static_cast<int>(lerp(GetGValue(gradTop), GetGValue(gradBottom), t));
             int b = static_cast<int>(lerp(GetBValue(gradTop), GetBValue(gradBottom), t));
             ex.setlinecolor(RGB(r, g, b));
-            ex.line(x, py, x + w, py);
+            ex.line(x, py, x + buttonW, py);
         }
 
         // Draw shadow
         ex.setfillcolor(RGB(15, 15, 30));
         ex.setlinestyle(PS_SOLID, 1);
-        drawRoundedRect(&painter, x + 2, y + 2, w, h, 6);
+        drawRoundedRect(&painter, x + 2, y + 2, buttonW, buttonH, 6);
 
         // Draw rounded rectangle body
         ex.setfillcolor(gradTop);
         ex.setlinecolor(available ? RGB(120, 120, 200) : RGB(70, 70, 100));
         ex.setlinestyle(PS_SOLID, 2);
-        drawRoundedRect(&painter, x, y, w, h, 6);
+        drawRoundedRect(&painter, x, y, buttonW, buttonH, 6);
 
         // Draw text with shadow
         ex.settextstyle(14, 0, L"Microsoft YaHei");
@@ -158,125 +193,91 @@ void Game::drawItemBar(QPainter& painter) {
         ex.setcolor(WHITE);
         int textW = ex.textwidth(names[i]);
         int textH = ex.textheight(names[i]);
-        ex.outtextxy(x + (w - textW) / 2, y + (h - textH) / 2, names[i]);
+        ex.outtextxy(x + (buttonW - textW) / 2, y + (buttonH - textH) / 2, names[i]);
 
         if (available) {
             wchar_t buf[8];
             swprintf(buf, 8, L"x%d", itemCounts_[types[i]]);
             ex.setcolor(RGB(200, 200, 255));
-            ex.outtextxy(x + w - 28, y + h - 16, buf);
+            ex.outtextxy(x + buttonW - 28, y + buttonH - 16, buf);
         }
     }
     ex.setlinestyle(PS_SOLID, 1);
 }
 
 void Game::drawWinScreen(QPainter& painter) {
-    // Semi-transparent dark overlay
-    painter.fillRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, QColor(0, 0, 0, 180));
-
-    // Central panel with rounded corners and gradient
-    int panelX = 350, panelY = 250, panelW = 500, panelH = 300;
-
-    // Panel shadow
-    painter.fillRect(panelX + 5, panelY + 5, panelW, panelH, QColor(0, 50, 30, 100));
-
-    // Panel background - golden green gradient
-    QLinearGradient panelGrad(panelX, panelY, panelX, panelY + panelH);
-    panelGrad.setColorAt(0, QColor(50, 180, 120));
-    panelGrad.setColorAt(1, QColor(30, 140, 80));
-    painter.fillRect(panelX, panelY, panelW, panelH, panelGrad);
-
-    // Panel border
-    painter.setPen(QPen(QColor(255, 220, 100), 3));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawRect(panelX, panelY, panelW, panelH);
-
-    // Decorative stars/sparkles
-    painter.setBrush(QColor(255, 230, 100));
-    painter.setPen(Qt::NoPen);
-    painter.drawEllipse(400, 280, 15, 15);
-    painter.drawEllipse(750, 300, 10, 10);
-    painter.drawEllipse(420, 480, 12, 12);
-    painter.drawEllipse(780, 450, 8, 8);
-
-    // Title: "恭喜通关"
-    QFont titleFont("Microsoft YaHei", 42, QFont::Bold);
-    painter.setFont(titleFont);
-    painter.setPen(QPen(QColor(255, 240, 200), 3));
-    painter.drawText(QRect(panelX, panelY + 40, panelW, 70), Qt::AlignCenter, "恭喜通关");
-
-    // Subtitle
-    QFont subFont("Microsoft YaHei", 20);
-    painter.setFont(subFont);
-    painter.setPen(Qt::white);
-    painter.drawText(QRect(panelX, panelY + 110, panelW, 40), Qt::AlignCenter, "太棒了！");
-
-    // Button: "再来一局"
-    int btnX = panelX + 100, btnY = panelY + 180, btnW = 300, btnH = 60;
-    QLinearGradient btnGrad(btnX, btnY, btnX, btnY + btnH);
-    btnGrad.setColorAt(0, QColor(255, 220, 80));
-    btnGrad.setColorAt(1, QColor(255, 180, 50));
-    painter.fillRect(btnX, btnY, btnW, btnH, btnGrad);
-    painter.setPen(QPen(QColor(200, 150, 50), 2));
-    painter.drawRect(btnX, btnY, btnW, btnH);
-
-    QFont btnFont("Microsoft YaHei", 20, QFont::Bold);
-    painter.setFont(btnFont);
-    painter.setPen(Qt::white);
-    painter.drawText(QRect(btnX, btnY, btnW, btnH), Qt::AlignCenter, "再来一局");
+    // Draw full-screen win background image (button is already visible in the image)
+    if (!winBackgroundImage_.isNull()) {
+        painter.drawPixmap(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, winBackgroundImage_);
+    } else {
+        painter.fillRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, QColor(50, 100, 50));
+    }
+    // Button click detection is handled in onMouseClick - no need to draw anything extra
 }
 void Game::drawLoseScreen(QPainter& painter) {
-    // Semi-transparent dark overlay
-    painter.fillRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, QColor(0, 0, 0, 180));
+    // Draw full-screen lose background image (button is already visible in the image)
+    if (!loseBackgroundImage_.isNull()) {
+        painter.drawPixmap(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, loseBackgroundImage_);
+    } else {
+        painter.fillRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, QColor(50, 50, 50));
+    }
+    // Button click detection is handled in onMouseClick - no need to draw anything extra
+}
 
-    // Central panel
-    int panelX = 350, panelY = 250, panelW = 500, panelH = 300;
+void Game::drawSettingsPopup(QPainter& painter) {
+    // Semi-transparent dark overlay
+    painter.fillRect(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, QColor(0, 0, 0, 150));
+
+    // Central panel - make it taller to fit both buttons
+    int panelX = 350, panelY = 280, panelW = 400, panelH = 250;
 
     // Panel shadow
-    painter.fillRect(panelX + 5, panelY + 5, panelW, panelH, QColor(50, 0, 0, 100));
+    painter.fillRect(panelX + 5, panelY + 5, panelW, panelH, QColor(0, 0, 0, 80));
 
-    // Panel background - red/purple gradient
-    QLinearGradient panelGrad(panelX, panelY, panelX, panelY + panelH);
-    panelGrad.setColorAt(0, QColor(180, 60, 80));
-    panelGrad.setColorAt(1, QColor(120, 40, 60));
-    painter.fillRect(panelX, panelY, panelW, panelH, panelGrad);
+    // Panel background
+    painter.fillRect(panelX, panelY, panelW, panelH, QColor(40, 40, 50));
 
     // Panel border
-    painter.setPen(QPen(QColor(255, 150, 180), 3));
+    painter.setPen(QPen(QColor(100, 100, 120), 2));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(panelX, panelY, panelW, panelH);
 
-    // Decorative elements
-    painter.setBrush(QColor(255, 100, 120));
-    painter.setPen(Qt::NoPen);
-    painter.drawEllipse(400, 280, 15, 15);
-    painter.drawEllipse(750, 300, 10, 10);
-
-    // Title: "游戏结束"
-    QFont titleFont("Microsoft YaHei", 42, QFont::Bold);
+    // Title: "设置"
+    QFont titleFont("Microsoft YaHei", 24, QFont::Bold);
     painter.setFont(titleFont);
-    painter.setPen(QPen(QColor(255, 220, 230), 3));
-    painter.drawText(QRect(panelX, panelY + 40, panelW, 70), Qt::AlignCenter, "游戏结束");
-
-    // Subtitle
-    QFont subFont("Microsoft YaHei", 20);
-    painter.setFont(subFont);
     painter.setPen(Qt::white);
-    painter.drawText(QRect(panelX, panelY + 110, panelW, 40), Qt::AlignCenter, "别灰心，再试一次");
+    painter.drawText(QRect(panelX, panelY + 10, panelW, 40), Qt::AlignCenter, "设置");
 
-    // Button: "重新挑战"
-    int btnX = panelX + 100, btnY = panelY + 180, btnW = 300, btnH = 60;
-    QLinearGradient btnGrad(btnX, btnY, btnX, btnY + btnH);
-    btnGrad.setColorAt(0, QColor(220, 100, 120));
-    btnGrad.setColorAt(1, QColor(180, 70, 90));
-    painter.fillRect(btnX, btnY, btnW, btnH, btnGrad);
-    painter.setPen(QPen(QColor(150, 80, 100), 2));
-    painter.drawRect(btnX, btnY, btnW, btnH);
+    // Restart button
+    Rect restartBtn = getRestartButtonInPopupRect();
+    // Button background - dark with border
+    painter.setBrush(QColor(60, 60, 80));
+    painter.setPen(QPen(QColor(100, 100, 130), 2));
+    painter.drawRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h);
 
-    QFont btnFont("Microsoft YaHei", 20, QFont::Bold);
+    // Button text: "重新开始" with white bold
+    QFont btnFont("Microsoft YaHei", 18, QFont::Bold);
     painter.setFont(btnFont);
     painter.setPen(Qt::white);
-    painter.drawText(QRect(btnX, btnY, btnW, btnH), Qt::AlignCenter, "重新挑战");
+    painter.drawText(QRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h), Qt::AlignCenter, "重新开始");
+
+    // Music toggle button
+    Rect musicBtn = getMusicButtonRect();
+    // Button background - green if enabled, red if disabled
+    QColor btnBg = musicEnabled_ ? QColor(80, 160, 80) : QColor(160, 80, 80);
+    painter.setBrush(btnBg);
+    painter.setPen(QPen(QColor(100, 100, 130), 2));
+    painter.drawRect(musicBtn.x, musicBtn.y, musicBtn.w, musicBtn.h);
+
+    // Button text: "音乐：开" or "音乐：关"
+    painter.setFont(btnFont);
+    painter.setPen(Qt::white);
+    QString musicText = musicEnabled_ ? "音乐：开" : "音乐：关";
+    painter.drawText(QRect(musicBtn.x, musicBtn.y, musicBtn.w, musicBtn.h), Qt::AlignCenter, musicText);
+
+    // Reset painter state to prevent issues
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(Qt::NoPen);
 }
 
 void Game::onMouseClick(int mx, int my) {
@@ -290,13 +291,83 @@ void Game::onMouseClick(int mx, int my) {
         return;
     }
 
-    if (state_ != GAME_PLAYING) { init(); return; }
+    if (state_ != GAME_PLAYING) {
+        // Handle win screen back button click
+        if (state_ == GAME_WIN) {
+            Rect backBtn = getWinBackButtonRect();
+            if (mx >= backBtn.x && mx <= backBtn.x + backBtn.w &&
+                my >= backBtn.y && my <= backBtn.y + backBtn.h) {
+                // Return to menu
+                state_ = GAME_MENU;
+                return;
+            }
+            return;
+        }
 
-    // Check item button clicks
-    const int bx[] = { 400, 520, 640 };
-    const int y = 750, w = 80, h = 40;
-    for (int i = 0; i < 3; i++) {
-        if (mx >= bx[i] && mx <= bx[i] + w && my >= y && my <= y + h) {
+        // Handle lose screen back button click
+        if (state_ == GAME_LOSE) {
+            Rect backBtn = getLoseBackButtonRect();
+            if (mx >= backBtn.x && mx <= backBtn.x + backBtn.w &&
+                my >= backBtn.y && my <= backBtn.y + backBtn.h) {
+                // Return to menu
+                state_ = GAME_MENU;
+                return;
+            }
+            return;
+        }
+
+        // Handle settings popup button clicks
+        if (state_ == GAME_SETTINGS) {
+            Rect restartBtn = getRestartButtonInPopupRect();
+            qDebug() << "Settings state: mx=" << mx << "my=" << my << "btn: x=" << restartBtn.x << "y=" << restartBtn.y << "w=" << restartBtn.w << "h=" << restartBtn.h;
+            if (mx >= restartBtn.x && mx <= restartBtn.x + restartBtn.w &&
+                my >= restartBtn.y && my <= restartBtn.y + restartBtn.h) {
+                qDebug() << "Restart button clicked!";
+                // Restart game with sheep migration animation
+                // Migration will call init() when complete
+                startSheepMigration(SHEEP_MIGRATION_TRIGGER_GAME);
+                return;
+            }
+            Rect musicBtn = getMusicButtonRect();
+            qDebug() << "Music btn: x=" << musicBtn.x << "y=" << musicBtn.y << "w=" << musicBtn.w << "h=" << musicBtn.h;
+            if (mx >= musicBtn.x && mx <= musicBtn.x + musicBtn.w &&
+                my >= musicBtn.y && my <= musicBtn.y + musicBtn.h) {
+                qDebug() << "Music button clicked!";
+                // Toggle music
+                musicEnabled_ = !musicEnabled_;
+                if (bgmPlayer_) {
+                    if (musicEnabled_) {
+                        bgmPlayer_->play();
+                    } else {
+                        bgmPlayer_->pause();
+                    }
+                }
+                return;
+            }
+            // Click outside panel to close settings
+            state_ = GAME_PLAYING;
+            return;
+        }
+        init(); return;
+    }
+
+    // Check settings button click
+    Rect settingsRect = getSettingsButtonRect();
+    if (mx >= settingsRect.x && mx <= settingsRect.x + settingsRect.w &&
+        my >= settingsRect.y && my <= settingsRect.y + settingsRect.h) {
+        state_ = GAME_SETTINGS;
+        return;
+    }
+
+    // Check item button clicks (vertical on left side)
+    const int buttonX = 20;
+    const int startY = 120;
+    const int buttonW = 80;
+    const int buttonH = 50;
+    const int gap = 15;
+    for (int i = 0; i < 4; i++) {
+        int by = startY + i * (buttonH + gap);
+        if (mx >= buttonX && mx <= buttonX + buttonW && my >= by && my <= by + buttonH) {
             if (i == 0 && itemCounts_[ITEM_UNDO] > 0) {
                 // Undo - move last card from slot back to pool
                 int slotIdx = selectSlot_.getSize() - 1;
@@ -328,6 +399,9 @@ void Game::onMouseClick(int mx, int my) {
                 tempSlot_.setVisible(true);
                 tempSlotUsed_ = true;
                 itemCounts_[ITEM_CLEAR]--;
+            } else if (i == 3 && itemCounts_[ITEM_UNFREEZE] > 0) {
+                // Unfreeze - set active item to unfreeze mode
+                activeItem_ = ITEM_UNFREEZE;
             }
             return;
         }
@@ -350,8 +424,22 @@ void Game::onMouseClick(int mx, int my) {
         return;
     }
 
-    // Card click - move to slot
-    Card* c = layerMgr_.hitTest(mx, my);
+    // Card click handling
+    Card* c = (activeItem_ == ITEM_UNFREEZE)
+        ? layerMgr_.hitTestIgnoreFrozen(mx, my)
+        : layerMgr_.hitTest(mx, my);
+
+    // Check if unfreeze mode is active
+    if (activeItem_ == ITEM_UNFREEZE && c && c->isFrozen) {
+        // Start ice crack animation
+        animator_.startIceCrack(c->pixelX, c->pixelY, c->width, c->height, c->id);
+        unfreezingCard_ = c;  // Store reference to unfreeze after animation
+        itemCounts_[ITEM_UNFREEZE]--;
+        activeItem_ = ITEM_COUNT;  // Reset active item
+        return;
+    }
+
+    // Normal card click - move to slot
     if (c && layerMgr_.canCardBeClicked(c)) {
         int slotIndex = selectSlot_.getSize();
         int slotX = SelectSlot::QUEUE_X + slotIndex * SelectSlot::CARD_W;
@@ -407,19 +495,25 @@ bool Game::hasClickableCards() const { return layerMgr_.hasClickableCards(); }
 bool Game::needShuffle() const { return !hasClickableCards(); }
 
 void Game::drawBackground(QPainter& painter) {
-    EasyXWrapper ex(&painter);
-    ex.setbkcolor(RGB(144, 238, 144));
-    ex.setbkmode(OPAQUE);
-    ex.cleardevice();
+    if (!backgroundImage_.isNull()) {
+        // Draw background image scaled to window size
+        painter.drawPixmap(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, backgroundImage_);
+    } else {
+        // Fallback to gradient if image not loaded
+        EasyXWrapper ex(&painter);
+        ex.setbkcolor(RGB(144, 238, 144));
+        ex.setbkmode(OPAQUE);
+        ex.cleardevice();
 
-    int w = WINDOW_WIDTH;
-    int h = WINDOW_HEIGHT;
-    for (int y = 0; y < h; y++) {
-        int r = (int)lerp(144.0f, 180.0f, (float)y / h);
-        int g = (int)lerp(238.0f, 200.0f, (float)y / h);
-        int b = (int)lerp(144.0f, 144.0f, (float)y / h);
-        ex.setlinecolor(RGB(r, g, b));
-        ex.line(0, y, w, y);
+        int w = WINDOW_WIDTH;
+        int h = WINDOW_HEIGHT;
+        for (int y = 0; y < h; y++) {
+            int r = (int)lerp(144.0f, 180.0f, (float)y / h);
+            int g = (int)lerp(238.0f, 200.0f, (float)y / h);
+            int b = (int)lerp(144.0f, 144.0f, (float)y / h);
+            ex.setlinecolor(RGB(r, g, b));
+            ex.line(0, y, w, y);
+        }
     }
 }
 
@@ -755,7 +849,7 @@ void Game::initFlock() {
         s.bobPhase = static_cast<float>(rand() % 628) / 100.0f;
         s.legPhase = static_cast<float>(rand() % 628) / 100.0f;
         s.tailPhase = static_cast<float>(rand() % 628) / 100.0f;
-        s.scale = 0.7f + s.layer * 0.15f + static_cast<float>(rand() % 20) / 100.0f;
+        s.scale = (0.7f + s.layer * 0.15f + static_cast<float>(rand() % 20) / 100.0f) / 4.0f;
         s.facingRight = (rand() % 2) == 0;
         s.idleTimer = 0.0f;
         s.isIdle = false;
@@ -800,7 +894,7 @@ void Game::updateFlock(quint64 currentTime) {
             s.layer = rand() % SHEEP_LAYER_COUNT;
             s.y = static_cast<float>(SHEEP_GROUND_Y_BASE - s.layer * 30 + rand() % 20);
             s.speed = SHEEP_BASE_SPEED * SHEEP_LAYER_SPEED_MULT[s.layer] * (0.8f + static_cast<float>(rand() % 40) / 100.0f);
-            s.scale = 0.7f + s.layer * 0.15f + static_cast<float>(rand() % 20) / 100.0f;
+            s.scale = (0.7f + s.layer * 0.15f + static_cast<float>(rand() % 20) / 100.0f) / 4.0f;
             s.facingRight = true;
         }
 
@@ -828,6 +922,8 @@ void Game::drawSheepFlock(QPainter& painter) {
 }
 
 void Game::drawSingleSheep(QPainter& painter, const Sheep& s, float alpha) {
+    if (sheepImage_.isNull()) return;  // No image to draw
+
     painter.save();
 
     // Apply alpha to the painter if needed
@@ -844,52 +940,11 @@ void Game::drawSingleSheep(QPainter& painter, const Sheep& s, float alpha) {
         painter.translate(-40, 0);
     }
 
-    // Body (wool texture) - main fluffy body
-    painter.setBrush(QColor(250, 248, 245));
-    painter.setPen(Qt::NoPen);
-    painter.drawEllipse(0, -25, 40, 30);
-
-    // Wool texture dots
-    painter.setBrush(QColor(220, 215, 210));
-    painter.drawEllipse(5, -22, 6, 5);
-    painter.drawEllipse(15, -20, 5, 4);
-    painter.drawEllipse(25, -22, 6, 5);
-    painter.drawEllipse(10, -15, 5, 4);
-    painter.drawEllipse(20, -14, 5, 4);
-    painter.drawEllipse(30, -18, 5, 4);
-
-    // Head
-    painter.setBrush(QColor(80, 70, 60));
-    painter.drawEllipse(35, -30, 15, 12);
-
-    // Eye (white)
-    painter.setBrush(Qt::white);
-    painter.drawEllipse(42, -28, 4, 4);
-    // Pupil
-    painter.setBrush(Qt::black);
-    painter.drawEllipse(44, -28, 2, 2);
-
-    // Ear
-    painter.setBrush(QColor(70, 60, 50));
-    painter.drawEllipse(36, -34, 5, 4);
-
-    // Legs (animated)
-    painter.setPen(QPen(QColor(60, 50, 40), 2));
-    float legSwing = sinf(s.legPhase) * 4.0f;
-    float legSwing2 = sinf(s.legPhase + 3.14159f) * 4.0f;
-
-    // Front legs
-    painter.drawLine(28, -5, 30 + static_cast<int>(legSwing), 8);
-    painter.drawLine(33, -5, 35 + static_cast<int>(legSwing2), 8);
-    // Back legs
-    painter.drawLine(8, -5, 6 + static_cast<int>(legSwing2), 8);
-    painter.drawLine(13, -5, 11 + static_cast<int>(legSwing), 8);
-
-    // Tail (wags)
-    float tailWag = sinf(s.tailPhase) * 3.0f;
-    painter.setBrush(QColor(250, 248, 245));
-    painter.setPen(Qt::NoPen);
-    painter.drawEllipse(-5 + static_cast<int>(tailWag), -18, 7, 7);
+    // Draw sheep image centered at position
+    // Image is 128x128, we want it centered at (s.x, s.y)
+    int imgW = sheepImage_.width();
+    int imgH = sheepImage_.height();
+    painter.drawPixmap(-imgW/2, -imgH/2, sheepImage_);
 
     painter.restore();
 }
@@ -904,18 +959,27 @@ void Game::startSheepMigration(int trigger) {
     sheepMigrationStartTime_ = getCurrentTick();
     sheepMigrationProgress_ = 0.0f;
 
-    // Initialize 360 sheep spread across ENTIRE screen
+    // 49只羊：7×7网格，无重叠
+    // 图片1024px * scale=0.45 = 461px显示高度
     migrationFlock_.clear();
+    const int gridSize = 7;
+    const float sheepDisplayH = 1024.0f * 0.45f;  // 461px实际显示高度
+    const float spacing = sheepDisplayH * 1.0f;   // 等于高度，紧密挨着
+
     for (int i = 0; i < SHEEP_MIGRATION_COUNT; i++) {
+        int col = i % gridSize;
+        int row = i / gridSize;
         Sheep s;
-        s.x = -100.0f - (i * 3.0f);  // Spread from left edge, closer spacing
-        s.y = rand() % 700;  // Random Y across entire screen (0-700), no gaps
-        s.layer = rand() % SHEEP_MIGRATION_LAYERS;
-        s.speed = SHEEP_MIGRATION_SPEED * (0.7f + (s.layer * 0.15f));
+
+        s.x = -150.0f - (gridSize - 1 - col) * spacing;
+        s.y = 200.0f + row * spacing;
+
+        s.layer = 0;
+        s.speed = SHEEP_MIGRATION_SPEED * 0.9f;
         s.bobPhase = static_cast<float>(rand() % 628) / 100.0f;
         s.legPhase = static_cast<float>(rand() % 628) / 100.0f;
         s.tailPhase = static_cast<float>(rand() % 628) / 100.0f;
-        s.scale = 0.5f + s.layer * 0.2f;  // Back=small, front=big
+        s.scale = 0.45f;
         s.facingRight = true;
         s.isIdle = false;
         s.idleTimer = 0.0f;
@@ -990,15 +1054,18 @@ void Game::initBGM() {
     if (fileInfo.exists()) {
         qDebug() << "Music file found:" << musicPath;
         bgmPlayer_->setSource(QUrl::fromLocalFile(musicPath));
-        bgmPlayer_->setLoops(QMediaPlayer::Infinite);
         bgmAudioOutput_->setVolume(0.5f);
+        // Start playback after a short delay to ensure media is loaded
+        QTimer::singleShot(100, [this]() {
+            if (bgmPlayer_) {
+                bgmPlayer_->play();
+                qDebug() << "BGM play() called";
+            }
+        });
     } else {
         qDebug() << "Music file NOT found:" << musicPath;
         qDebug() << "Check if file exists:" << QFileInfo::exists(musicPath);
     }
-
-    // Start playback - setSource() does NOT start playback in Qt6, must call play()
-    bgmPlayer_->play();
 }
 
 void Game::playBGM() {
